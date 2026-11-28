@@ -108,7 +108,7 @@ describe("ana sayfa 108–123 gereksinimleri", () => {
     const messages = screen.getByRole("region", { name: "Üye duyuruları" });
     expect(within(messages).getAllByRole("article")).toHaveLength(3);
     expect(within(messages).getByRole("link", { name: "arkadaşlarını bul ve davet et" })).toHaveAttribute("href", "/contacts");
-    expect(within(messages).getByRole("link", { name: "etiketler ekleyerek" })).toHaveAttribute("href", "/users/id/member-1#interests");
+    expect(within(messages).getByRole("link", { name: "etiketler ekleyerek" })).toHaveAttribute("href", "/users/kadir#interests"); // 28/11 #56: dostça profil adresi
     expect(within(messages).getByRole("link", { name: "Ayarlarını kişiselleştirerek" })).toHaveAttribute("href", "/settings");
 
     await userEvent.click(screen.getByRole("button", { name: /Kurumsal üyelik/ }));
@@ -127,7 +127,7 @@ describe("ana sayfa 108–123 gereksinimleri", () => {
 
     const messages = await screen.findByRole("region", { name: "Üye duyuruları" });
     expect(within(messages).getAllByRole("article")).toHaveLength(3);
-    expect(within(messages).getByRole("link", { name: "etiketler ekleyerek" })).toHaveAttribute("href", "/users/id/business-1#interests");
+    expect(within(messages).getByRole("link", { name: "etiketler ekleyerek" })).toHaveAttribute("href", "/users/konnektora#interests"); // 28/11 #56
     expect(within(messages).getByRole("link", { name: "etiket sayfalarına" })).toHaveAttribute("href", "/tags");
     expect(within(messages).getByRole("link", { name: "bağlantılarını buraya taşı" })).toHaveAttribute("href", "/contacts");
     expect(within(messages).getByRole("link", { name: "Kimliğini güvenle doğrula" })).toHaveAttribute("href", "/finance/kyc");

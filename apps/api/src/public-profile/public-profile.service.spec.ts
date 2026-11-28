@@ -53,6 +53,19 @@ describe("PublicProfileService", () => {
     paymentTransaction.findMany.mockResolvedValue([]);
   });
 
+  it("28/11 #27 #54: lists posted-only tags without sentiment and all visible websites", async () => {
+    const posted = { ...tag, id: "44444444-4444-4444-8444-444444444444", name: "Caz", slug: "caz" };
+    const tagModel = { findMany: jest.fn().mockResolvedValue([posted]) };
+    const withTags = new PublicProfileService({ user, userBlock, userFollow, userInterestTag, mediaFile, event, place, contentComment, contentReaction, contentView, contentShare, contentAction, privateMessage, memberScan, postComment, postLike, paymentTransaction, contentNotificationSubscription, tag: tagModel } as never);
+    user.findFirst.mockResolvedValue({ ...profile, website: "https://www.ada.dev", extraWebsites: ["https://blog.ada.dev"] });
+    contentComment.groupBy.mockImplementation(async (query: { where: { targetId?: { notIn?: string[] } } }) => query.where.targetId?.notIn ? [{ targetId: posted.id, _count: { _all: 2 }, _max: { updatedAt: new Date("2026-11-20") } }] : []);
+    const result = await withTags.getById(ownerId, viewerId, "user");
+    expect(contentComment.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ authorId: ownerId, parentId: null, targetType: "tag", targetId: { notIn: [tag.id] } }) }));
+    expect(result.postedTags).toEqual([expect.objectContaining({ tag: posted, commentCount: 2 })]);
+    expect(result.postedTags?.[0]).not.toHaveProperty("sentiment");
+    expect(result.websites).toEqual(["https://www.ada.dev", "https://blog.ada.dev"]);
+  });
+
   it("profil istatistiklerinde zaman serisi, günlük görüntülenme, popüler etkinlikler ve check-in ısı haritası üretir (17/11 #85, #107, #108, #109, #113)", async () => {
     const recent = new Date(); // saat başından sonraki ilk dakikalarda da son saat kovasına düşsün
     const lastWeek = new Date(Date.now() - 6 * 86_400_000);

@@ -7,5 +7,9 @@ exports.handler = async () => {
     method: "POST", headers: { "x-cron-secret": secret }, signal: AbortSignal.timeout(25000)
   });
   if (!response.ok) throw new Error(`Hatırlatma işlemi başarısız: ${response.status}`);
+  // 28/11 #55: YouTube / SoundCloud gömme kontrolleri (küçük partiler); hata hatırlatmaları etkilemez.
+  await fetch(new URL("/api/automations/embed-checks/run", base), {
+    method: "POST", headers: { "x-cron-secret": secret }, signal: AbortSignal.timeout(25000)
+  }).catch(() => undefined);
   return { statusCode: 200 };
 };

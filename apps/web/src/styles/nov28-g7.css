@@ -1,0 +1,68 @@
+/* 28/11 (grup 7) — profil, üyeler ve ayarlar düzenlemeleri. */
+
+/* #26: profil "Etiketler" başlığının solunda etiket ikonu. */
+.profile-tags-heading { align-items: center; display: inline-flex; gap: 8px; }
+.profile-tags-heading > svg { color: #1d6545; flex-shrink: 0; }
+
+/* #53: web adresleri tek satırda, solunda dünya ikonu (madde başlığı gibi). */
+.profile-sidebar-facts a.profile-website-link { align-items: center; }
+.profile-sidebar-facts a.profile-website-link > svg { flex-shrink: 0; }
+.profile-sidebar-facts a.profile-website-link > span { display: inline; min-width: 0; overflow-wrap: anywhere; }
+
+/* #62: doğum günü pastası ve takipçi sayısındaki ile aynı siyah tooltip. */
+.profile-sidebar-facts .profile-demographics { align-items: center; }
+.profile-birthday { background: none; border: 0; cursor: default; font: inherit; font-size: 17px; line-height: 1; padding: 0; position: relative; }
+.profile-birthday[data-tooltip]:hover::after,
+.profile-birthday[data-tooltip]:focus-visible::after,
+.profile-birthday[data-tooltip].tooltip-open::after {
+  background: #15291f;
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  color: #fff;
+  content: attr(data-tooltip);
+  font-size: 12px;
+  font-weight: 600;
+  left: 0;
+  max-width: min(260px, 80vw);
+  padding: 8px 10px;
+  position: absolute;
+  top: calc(100% + 8px);
+  width: max-content;
+  z-index: 5;
+}
+@media (hover: none) {
+  .profile-birthday[data-tooltip]:hover::after { content: none; }
+  .profile-birthday[data-tooltip].tooltip-open::after,
+  .profile-birthday[data-tooltip]:focus-visible::after { content: attr(data-tooltip); }
+}
+
+/* #54: "Profili düzenle"de 1–4 web sitesi alanı. */
+.website-fields { border: 0; display: grid; gap: 8px; margin: 0; min-width: 0; padding: 0; }
+.website-fields > legend { font-weight: 700; margin-bottom: 6px; padding: 0; }
+.website-fields > input { width: 100%; }
+
+/* #22: sıralı hareket görevleri (tamamlanan ✓, sıradaki vurgulu). */
+.verification-tasks { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.verification-tasks > li { align-items: center; color: #5f6b64; display: flex; gap: 8px; }
+.verification-tasks > li > span { align-items: center; border: 1px solid currentColor; border-radius: 999px; display: inline-flex; font-size: 12px; height: 20px; justify-content: center; width: 20px; }
+.verification-tasks > li.is-active { color: #173c2d; font-weight: 700; }
+.verification-tasks > li.is-done { color: #1d6545; }
+.verification-current-task { margin: 0; }
+
+/* #61: mobilde Üyeler sekmeleri soldan sağa kaydırılabilir tek satır. */
+.community-birthday-heading { font-size: 16px; margin: 4px 0 12px; }
+.community-empty-note { color: #5f6b64; }
+@media (max-width: 760px) {
+  .community-page .community-tabs {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .community-page .community-tabs::-webkit-scrollbar { display: none; }
+  .community-page .community-tabs > * { flex: 0 0 auto; white-space: nowrap; width: auto; }
+}

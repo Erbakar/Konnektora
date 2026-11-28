@@ -22,6 +22,7 @@ import {
   User,
 } from "@prisma/client";
 import { toSlug } from "../common/slug";
+import { dropPlaceFollow, isActivePlaceFollow, membershipEndsFollow } from "../common/place-follow";
 import { createHash, randomInt, randomUUID } from "crypto";
 import { hash } from "bcryptjs";
 import { PrismaService } from "../prisma/prisma.service";
@@ -579,11 +580,23 @@ export class PlacesService {
     return { recorded: true };
   }
 
-  async follow(placeId: string, userId: string) {
+  async follow(placeId: string, userId: string): Promise<{ following: boolean }> {
     const place = await this.ensureActive(placeId);
     const [existing, existingMember] = await Promise.all([this.prisma.placeFollow.findUnique({
       where: { placeId_userId: { placeId, userId } },
     }), this.prisma.placeMember.findUnique({ where: { placeId_userId: { placeId, userId } } })]);
+    // 28/11 #48: mekândan yasaklanan kullanıcı takip edemez.
+    if (existingMember?.status === PlaceMemberStatus.banned)
+      throw new ForbiddenException("Bu mekânı takip edemezsiniz.");
+    // 28/11 #48: daveti reddetmiş üye açık / onaylı mekânı yeniden takip ederse üyeliği de yeniden açılır;
+    // eski (geçersiz) takip satırı varsa yeniden oluşturulmak üzere önce temizlenir.
+    if (membershipEndsFollow(existingMember) && place.visibility !== "invite_only") {
+      await this.prisma.$transaction(async (tx) => {
+        await dropPlaceFollow(tx, placeId, userId);
+        await tx.placeMember.update({ where: { placeId_userId: { placeId, userId } }, data: { status: place.visibility === "approval_required" ? PlaceMemberStatus.pending : PlaceMemberStatus.accepted } });
+      });
+      return this.follow(placeId, userId);
+    }
     // 26/11 #103: "Sadece davetli" mekânı yalnız davetliler, üyeler ve kurucu takip edebilir.
     if (!existing && place.visibility === "invite_only" && place.createdById !== userId && !["invited", "accepted"].includes(existingMember?.status ?? ""))
       throw new ForbiddenException("Bu mekânı yalnız davet edilen kullanıcılar takip edebilir.");
@@ -887,6 +900,9 @@ export class PlacesService {
         data: { status: input.status, role: input.role },
         include: { user: { select: memberUserSelect } },
       });
+      // 28/11 #48: yasaklanan veya üyeliği reddedilen kullanıcının takibi de sona erer.
+      if (input.status && input.status !== member.status && membershipEndsFollow({ status: input.status, checkInDecisionAt: null }))
+        await dropPlaceFollow(tx, placeId, userId);
       if (input.status && input.status !== member.status) {
         if (member.status === PlaceMemberStatus.invited) {
           await tx.place.update({ where: { id: placeId }, data: { inviteCount: { decrement: 1 } } });
@@ -1081,6 +1097,8 @@ export class PlacesService {
         where: { id: placeId },
         data: { inviteCount: { decrement: 1 } },
       });
+      // 28/11 #48: daveti reddeden kullanıcıda kalmış bir takip satırı varsa silinir.
+      if (status === PlaceMemberStatus.declined) await dropPlaceFollow(tx, placeId, userId);
       return updated;
     });
   }
@@ -1198,6 +1216,7 @@ export class PlacesService {
           userId: true,
           status: true,
           role: true,
+          checkInDecisionAt: true,
           user: {
             select: {
               followers: {
@@ -1230,7 +1249,8 @@ export class PlacesService {
       events: events?.map((event: any) => ({ ...event, tags: (event.tags ?? []).map((item: any) => item.tag), attendeeCount: event.participants?.length ?? 0, participants: undefined, latitude: event.latitude == null ? null : Number(event.latitude), longitude: event.longitude == null ? null : Number(event.longitude), price: Number(event.price) })),
       latitude: data.latitude == null ? null : Number(data.latitude),
       longitude: data.longitude == null ? null : Number(data.longitude),
-      isFollowing: followers.length > 0,
+      // 28/11 #48: yasaklı / daveti reddetmiş üyede kalmış takip satırı "takip ediyor" sayılmaz.
+      isFollowing: isActivePlaceFollow(followers.length > 0, (members ?? []).find((member: any) => member.userId === viewerId)),
       memberCount: viewerIdSafeCount(_count?.members),
       followingMemberCount: viewerId
         ? (members ?? []).filter((member: any) =>

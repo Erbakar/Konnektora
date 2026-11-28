@@ -7,6 +7,7 @@ import { PrivacyAudience } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { analyticsPrefix, checkinHeatmapMetrics, dailyCountMetrics, densityMetrics, periodInterestMetrics, spendByPayerTry, timeSeriesMetrics } from "../common/analytics-extras";
 import { canUseAdvancedAnalytics } from "../common/analytics-access";
+import { withWebsites } from "../common/profile-websites";
 
 @Injectable()
 export class PublicProfileService {
@@ -25,7 +26,7 @@ export class PublicProfileService {
     const profile = await this.prisma.user.findFirst({
       where: { ...identifier, status: "active", role: { in: ["user", "curator", "admin", "super_admin"] } },
       select: {
-        id: true, name: true, username: true, role: true, accountType: true, businessPlan: true, memberPlan: true, planGifts: true, website: true, city: true, region: true, country: true, district: true, address: true, gender: true, birthDate: true, companyName: true, tradeName: true, companyType: true, businessCategory: true,
+        id: true, name: true, username: true, role: true, accountType: true, businessPlan: true, memberPlan: true, planGifts: true, website: true, extraWebsites: true, city: true, region: true, country: true, district: true, address: true, gender: true, birthDate: true, companyName: true, tradeName: true, companyType: true, businessCategory: true,
         followerCount: true, followingCount: true, createdAt: true, profileVerifiedAt: true,
         privacySettings: { select: { messageAudience: true, eventAudience: true, placeAudience: true, profileNameAudience: true, demographicsAudience: true, locationAudience: true, websiteAudience: true, businessAudience: true, addressAudience: true, tradeNameAudience: true } },
         interestTags: { where: { tag: { status: "active" } }, include: { tag: true }, orderBy: { createdAt: "desc" } }
@@ -107,6 +108,8 @@ export class PublicProfileService {
     const commentGroups = profile.interestTags.length ? await this.prisma.contentComment.groupBy({ by: ["targetId"], where: { targetType: "tag", targetId: { in: profile.interestTags.map((item) => item.tagId) }, authorId: profile.id, status: "active" }, _count: { _all: true }, _max: { updatedAt: true } }) : [];
     const commentsByTag = new Map(commentGroups.map((item) => [item.targetId, item]));
     const interests = profile.interestTags.map((item) => { const comments = commentsByTag.get(item.tagId); return { tag: item.tag, sentiment: item.sentiment, common: ownTagSentiments.get(item.tagId) === item.sentiment, commentCount: comments?._count._all ?? 0, lastActivityAt: (comments?._max.updatedAt ?? item.createdAt).toISOString() }; }).sort((a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime());
+    // 28/11 #27: profile eklenmemiş ama üyenin gönderi yazdığı etiketler de "Etiketler" widget'ında (duygu ikonu olmadan) listelenir.
+    const postedTags = await this.postedOnlyTags(profile.id, profile.interestTags.map((item) => item.tagId));
     const mutualism = viewerId && viewerId !== profile.id ? await this.buildMutualism({ viewerId, profile, interests, events, places }) : undefined;
     const now = new Date();
     const day = 86_400_000;
@@ -261,6 +264,8 @@ export class PublicProfileService {
       systemRole: profile.role,
       plan: effectivePlan(profile).key === "free" ? null : effectivePlan(profile).key,
       website: this.canView(privacy.websiteAudience ?? "everybody", relationship) ? profile.website : null,
+      // 28/11 #54: tüm web siteleri aynı "Web sitesi görünürlüğü" ayarına tabidir.
+      websites: this.canView(privacy.websiteAudience ?? "everybody", relationship) ? withWebsites(profile).websites : [],
       city: this.canView(privacy.locationAudience ?? "everybody", relationship) ? profile.city : null,
       region: this.canView(privacy.locationAudience ?? "everybody", relationship) ? profile.region : null,
       // 07/11 #45: şehir gizli olsa da ülke bilgisi her zaman gösterilir.
@@ -274,12 +279,30 @@ export class PublicProfileService {
       companyType: this.canView(privacy.businessAudience ?? "everybody", relationship) ? profile.companyType : null,
       businessCategory: this.canView(privacy.businessAudience ?? "everybody", relationship) ? profile.businessCategory : null,
       followerCount: profile.followerCount, followingCount: profile.followingCount, memberSince: profile.createdAt, verified: Boolean(profile.profileVerifiedAt),
-      media, interests, commonInterestCount: interests.filter((item) => item.common).length, mutualism,
+      media, interests, postedTags, commonInterestCount: interests.filter((item) => item.common).length, mutualism,
       relationship: { isSelf: viewerId === profile.id, following: relationship.viewerFollowsOwner, blockedByViewer, canMessage: !blockedByViewer && viewerId !== undefined && viewerId !== profile.id && this.canView(privacy.messageAudience, relationship) },
       stats: profileStats,
       events: events.map((event) => ({ kind: "event" as const, visibility: event.visibility, id: event.id, title: event.title, subtitle: event.summary, href: `/events/${event.slug}`, imageUrl: event.coverImageUrl, meta: `${event.locationName ?? event.city ?? "Online"} · ${event.startsAt.toISOString()}`, latitude: event.latitude == null ? null : Number(event.latitude), longitude: event.longitude == null ? null : Number(event.longitude), attendeeCount: event._count.participants, startsAt: event.startsAt, endsAt: event.endsAt, organizer: event.createdById === profile.id })),
       places: places.map((place) => ({ kind: "place" as const, visibility: place.visibility, id: place.id, title: place.name, subtitle: place.description, href: `/places/${place.slug}`, imageUrl: place.coverImageUrl, meta: `${place.followerCount} members${place.city ? ` · ${place.city}` : ""}`, latitude: place.latitude == null ? null : Number(place.latitude), longitude: place.longitude == null ? null : Number(place.longitude), organizer: place.createdById === profile.id }))
     };
+  }
+
+  /** 28/11 #27: üyenin etiket sayfalarında gönderi (yanıt değil) yazdığı ama profiline eklemediği etkin etiketler. */
+  private async postedOnlyTags(userId: string, interestTagIds: string[]) {
+    const groups = await this.prisma.contentComment.groupBy({
+      by: ["targetId"],
+      where: { targetType: "tag", authorId: userId, status: "active", parentId: null, ...(interestTagIds.length ? { targetId: { notIn: interestTagIds } } : {}) },
+      _count: { _all: true },
+      _max: { updatedAt: true },
+    });
+    if (!groups.length) return [];
+    const tags = await this.prisma.tag.findMany({ where: { id: { in: groups.map((item) => item.targetId) }, status: "active" } });
+    const byId = new Map(tags.map((tag) => [tag.id, tag]));
+    return groups
+      .filter((item) => byId.has(item.targetId))
+      .map((item) => ({ tag: byId.get(item.targetId)!, commentCount: item._count._all, lastActivityAt: (item._max.updatedAt ?? new Date(0)).toISOString() }))
+      .sort((a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime())
+      .slice(0, 50);
   }
 
   private async buildMutualism(input: {

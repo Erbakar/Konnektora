@@ -7,7 +7,7 @@ const STORAGE_KEY = "konnektora_language";
 const ui = {
   tr: {
     home: "Anasayfa", menu: "Menü", signUp: "Kayıt ol", logOut: "Çıkış",
-    feed: "Akış", events: "Etkinlikler", tags: "İlgi alanları", places: "Mekânlar",
+    feed: "Akış", events: "Etkinlikler", tags: "Etiketler", places: "Mekânlar",
     messages: "Mesajlar", memberId: "Üye kartı (QR / NFC)", finance: "Finans", search: "Ara",
     create: "Profil oluştur", login: "Giriş yap", explore: "Etkinlikleri keşfet",
     admin: "Yönetim", menuOpen: "Menüyü aç", menuClose: "Menüyü kapat",

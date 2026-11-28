@@ -28,6 +28,17 @@ describe("Public social previews", () => {
     expect(JSON.stringify(preview)).not.toContain("Private");
     expect(preview.image).toBe("https://api.konnektora.com/uploads/avatar.png");
   });
+  it("28/11 #49: uses the same titles as the browser tab for profiles and tags", async () => {
+    const base = { id: "person", username: "ada", city: null, country: null, followerCount: 1, uploadedMedia: [], interestTags: [] };
+    prisma.user.findFirst.mockResolvedValueOnce({ ...base, name: "Ada Lovelace", companyName: null, accountType: "individual", privacySettings: null });
+    expect((await service.get("user", "ada", "https://api.konnektora.com")).title).toBe("Ada Lovelace (@ada)");
+    prisma.user.findFirst.mockResolvedValueOnce({ ...base, name: "Yetkili", companyName: "Studio Ada", accountType: "corporate", privacySettings: { profileNameAudience: "only_me", locationAudience: "everybody", businessAudience: "everybody" } });
+    expect((await service.get("user", "ada", "https://api.konnektora.com")).title).toBe("Studio Ada (@ada)");
+    prisma.tag.findFirst.mockResolvedValueOnce({ name: "Caz", slug: "caz", description: null, usageCount: 3 });
+    const tag = await service.get("tag", "caz", "https://api.konnektora.com");
+    expect(tag.title).toBe("Caz");
+    expect(injectSocialPreview("<html><head><title>x</title></head></html>", tag, "https://konnektora.com")).toContain("<title>Caz | Konnektora</title>");
+  });
   it("escapes untrusted HTML in metadata and preserves the app entry point", () => {
     const html = injectSocialPreview('<html><head><title>Old</title><meta name="description" content="Old"></head><body><div id="root"></div><script src="/assets/app.js"></script></body></html>', { title: '"><script>bad()</script>', description: '" onmouseover="bad()', image: "https://example.com/image.png", path: "/events/sunset" }, "https://konnektora.com");
     expect(html).not.toContain("<script>bad()");

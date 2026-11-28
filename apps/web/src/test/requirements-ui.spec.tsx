@@ -284,7 +284,8 @@ describe("157 maddelik listenin kritik web davranışları", () => {
     expect(desktopIdentity?.querySelector(".corp-user-identity")?.textContent).toContain("@kadir");
     expect(desktopIdentity?.querySelector('.corp-profile-menu a[href="/notifications"]')?.textContent).toContain("Bildirimler");
     const desktopNavLinks = [...document.querySelectorAll<HTMLAnchorElement>(".corp-nav > a")].map((link) => link.getAttribute("href"));
-    expect(desktopNavLinks).toEqual(["/feed", "/events", "/tags", "/places", "/community", "/messages"]);
+    // 28/11 #26: "Etiketler" Etkinlikler'den önce.
+    expect(desktopNavLinks).toEqual(["/feed", "/tags", "/events", "/places", "/community", "/messages"]);
     expect(document.querySelector(".corp-topbar-actions > .language-switch")).not.toBeInTheDocument();
     expect(document.querySelector(".corp-nav")?.textContent).not.toContain("Diğer");
     await userEvent.click(screen.getByLabelText("Profil menüsünü aç"));

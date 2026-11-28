@@ -620,6 +620,10 @@ export const publicProfileSchema = z.object({
     }),
   ),
   interests: z.array(publicProfileInterestSchema),
+  // 28/11 #27: profile eklenmemiş, yalnız gönderi yazılmış etiketler (duygu yok).
+  postedTags: z.array(z.object({ tag: tagSchema, commentCount: z.number().int().nonnegative(), lastActivityAt: z.string().datetime().or(z.date()) })).optional(),
+  // 28/11 #54: 1–4 web sitesi; eski tek "website" alanı ilk adres olarak korunur.
+  websites: z.array(z.string()).optional(),
   commonInterestCount: z.number().int().nonnegative(),
   mutualism: mutualismAnalysisSchema.optional(),
   relationship: z.object({
@@ -638,7 +642,8 @@ export const profileVerificationRequestSchema = z.object({
   userId: z.string().uuid(),
   referenceMediaId: z.string().uuid(),
   selfieUrl: z.string(),
-  challenge: z.enum(["blink", "smile", "turn_left", "turn_right"]),
+  // 28/11 #22: sıralı hareket görevleri virgülle saklanır (ör. "turn_left,smile,blink").
+  challenge: z.string(),
   status: z.enum(["pending", "approved", "rejected"]),
   provider: z.string(),
   faceMatchScore: z.number().nullable(),
@@ -664,6 +669,8 @@ export const profileVerificationStatusSchema = z.object({
   verified: z.boolean(),
   verifiedAt: z.string().datetime().or(z.date()).nullable(),
   request: profileVerificationRequestSchema.nullable(),
+  // 28/11 #22: otomatik doğrulama şu an kullanılabilir mi (sağlayıcı yapılandırılmış veya geliştirme simülatörü).
+  automaticAvailable: z.boolean().optional(),
 });
 export const profileVerificationRequestsSchema = z.array(
   profileVerificationRequestSchema,
@@ -1030,6 +1037,8 @@ export const profileSchema = z.object({
   gender: z.enum(["male", "female"]).nullable(),
   birthDate: z.string().datetime().or(z.date()).nullable(),
   website: z.string().url().nullable(),
+  // 28/11 #54: en fazla 4 web sitesi (ilk adres "website" ile aynıdır).
+  websites: z.array(z.string()).max(4).optional(),
   companyName: z.string().max(160).nullable(),
   tradeName: z.string().max(160).nullable(),
   companyType: z.string().max(80).nullable(),

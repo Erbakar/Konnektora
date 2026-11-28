@@ -2,6 +2,8 @@ import { PushNotificationControl } from "../components/PushNotificationControl";
 import { ContentNotificationLists } from "../components/ContentNotificationLists";
 import { reorderProfileMedia } from "../lib/api";
 import { UsernameField } from "../components/UsernameField";
+import { normalizeWebsiteInputs, WebsiteFields } from "../components/WebsiteFields";
+import "../styles/nov28-g7.css";
 import {
   Bell,
   BriefcaseBusiness,
@@ -346,7 +348,8 @@ function ProfileSettings() {
             district: value("district"),
             address: value("address"),
             // 29/07 #13: "ornek.com" gibi şemasız adres de kabul edilir (üyelikteki gibi https:// eklenir).
-            website: value("website") ? (/^https?:\/\//i.test(value("website")!) ? value("website") : `https://${value("website")}`) : undefined,
+            // 28/11 #54: 1–4 web sitesi; ilk adres eski "website" alanına da yazılır.
+            websites: normalizeWebsiteInputs(form.getAll("websites").map(String)),
             birthDate: value("birthDate")
               ? new Date(`${value("birthDate")}T00:00:00.000Z`).toISOString()
               : undefined,
@@ -437,16 +440,7 @@ function ProfileSettings() {
               </label>
             </>
           )}
-          <label>
-            {t("Web sitesi", "Website")}
-            <input
-              defaultValue={profile.data.website ?? ""}
-              inputMode="url"
-              name="website"
-              placeholder="ornek.com"
-              type="text"
-            />
-          </label>
+          <WebsiteFields initial={profile.data.websites?.length ? profile.data.websites : profile.data.website ? [profile.data.website] : []} label={t("Web sitesi", "Website")}/>
         </div>
         <button className="primary-action" disabled={save.isPending}>
           {t("Kaydet", "Save")}
