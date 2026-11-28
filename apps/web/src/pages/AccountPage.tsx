@@ -48,6 +48,7 @@ import { normalizeEmail, normalizePhone } from "../lib/formats";
 import { getServiceErrorMessage } from "../lib/serviceErrors";
 import { businessCategories, businessLabel, companyTypes } from "../lib/businessLabels";
 import { useLanguage } from "../lib/i18n";
+import { VideoWithPlayOverlay } from "../components/VideoPlayOverlay";
 import {
   getTicketSalesEligibility,
   type AdminEventInput,
@@ -2283,7 +2284,7 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                 {editingEvent ? <ContentMediaGallery targetType="event" targetId={editingEvent.id} canManage coverImageUrl={editingEvent.coverImageUrl}/> : null}
                 {copySource ? <><p className="event-copy-note">{t("Kaynak etkinliğin görselleri yeni etkinliğe kopyalanır. İstersen aşağıdan yeni görsel de ekleyebilirsin; katılımcılar ve satılmış biletler kopyalanmaz.", "The source event's media is copied to the new event. You can add more below; participants and sold tickets are not copied.")}</p>{copySourceMedia.data?.length ? <div className="event-copy-media" aria-label={t("Kopyalanacak görseller", "Media to be copied")}>{copySourceMedia.data.map((item) => item.type === "video" ? <video key={item.id} muted src={resolveMediaUrl(item.url)}/> : <img alt="" key={item.id} src={resolveMediaUrl(item.url)}/>)}</div> : null}</> : null}
                 {!editingEvent && pendingEventMedia.length ? <div className="pending-media-grid">{pendingEventMedia.map((item, index) => <article key={item.id} draggable onDragStart={() => setDraggedEventMedia(item.id)} onDragOver={event => event.preventDefault()} onDrop={() => { if (draggedEventMedia) movePendingMedia(draggedEventMedia, item.id); setDraggedEventMedia(null); }}>
-                  {item.type === "video" ? <video controls src={resolveMediaUrl(item.url)}/> : <img alt="" src={resolveMediaUrl(item.url)}/>}
+                  {item.type === "video" ? <VideoWithPlayOverlay controls src={resolveMediaUrl(item.url)}/> : <img alt="" src={resolveMediaUrl(item.url)}/>}
                   <span>{index + 1}{index === 0 ? t(" · Etkinlik afişi", " · Event poster") : ""}</span>
                   {item.type === "image" && index > 0 ? <button type="button" onClick={() => movePendingMedia(item.id, pendingEventMedia[0]!.id)}>{t("Etkinlik afişi yap", "Use as event poster")}</button> : null}
                   {index > 0 ? <button type="button" onClick={() => movePendingMedia(item.id, pendingEventMedia[index - 1]!.id)}>{t("Öne taşı", "Move earlier")}</button> : null}

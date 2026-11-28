@@ -1,5 +1,7 @@
 import { ImagePlus, Trash2 } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { resolveMediaUrl } from "../lib/api";
+import { VideoPlayOverlay } from "./VideoPlayOverlay";
 import { COMPOSER_MEDIA_MAX_BYTES, COMPOSER_MEDIA_MAX_FILES, composerMediaAccept, mediaDisplayOrder, mediaProgressLabel, mediaRejectionNotice, mergeMediaSelection } from "../lib/mediaSelection";
 
 /**
@@ -28,11 +30,16 @@ export const MediaPicker = forwardRef<MediaPickerHandle, {
   language: "tr" | "en";
   /** Yazma alanındaki "Resim / video ekle" etiketinin bağlanacağı dosya girişi kimliği. */
   inputId?: string;
-}>(function MediaPicker({ files, onChange, progress, uploading = false, max = COMPOSER_MEDIA_MAX_FILES, maxBytes = COMPOSER_MEDIA_MAX_BYTES, disabled = false, language, inputId }, ref) {
+  /** 28/11 #2–#4: düzenlenen gönderinin yüklenmiş medyaları; yeni seçilenlerin sağında (en eski) listelenir. */
+  existing?: Array<{ id: string; type: string; url: string }>;
+  onRemoveExisting?: (id: string) => void;
+}>(function MediaPicker({ files, onChange, progress, uploading = false, max: maxTotal = COMPOSER_MEDIA_MAX_FILES, maxBytes = COMPOSER_MEDIA_MAX_BYTES, disabled = false, language, inputId, existing = [], onRemoveExisting }, ref) {
   const t = (tr: string, en: string) => (language === "tr" ? tr : en);
   const input = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
   // Seçim dosya penceresi açıkken değişebilir; her zaman en güncel listeye ekle.
+  // Yüklenmiş medyalar da sınıra sayılır.
+  const max = Math.max(0, maxTotal - existing.length);
   const latest = useRef(files);
   latest.current = files;
   useImperativeHandle(ref, () => ({ open: () => input.current?.click() }), []);
@@ -47,21 +54,25 @@ export const MediaPicker = forwardRef<MediaPickerHandle, {
       event.target.value = "";
       if (!picked.length) return;
       const { files: next, rejected } = mergeMediaSelection(latest.current, picked, { max, maxBytes });
-      setNotice(mediaRejectionNotice(rejected, language, { max, maxBytes }));
+      setNotice(mediaRejectionNotice(rejected, language, { max: maxTotal, maxBytes }));
       if (next.length !== latest.current.length) onChange(next);
     }}/>
     {notice ? <p className="form-error media-picker-notice" role="alert">{notice}</p> : null}
-    {files.length ? <div className="media-picker" aria-label={t(`Seçilen medyalar (${files.length})`, `Selected media (${files.length})`)}>
+    {files.length || existing.length ? <div className="media-picker" aria-label={t(`Seçilen medyalar (${files.length + existing.length})`, `Selected media (${files.length + existing.length})`)}>
       {addTile("start")}
       {mediaDisplayOrder(files.length).map((index) => {
         const { file, url } = previews[index]!;
         const percent = mediaProgressLabel(file, progress, uploading);
         return <div className="media-picker-item" key={`${file.name}-${file.lastModified}-${file.size}-${index}`}>
-          {file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name) ? <video muted playsInline preload="metadata" src={url}/> : <img alt={file.name} src={url}/>}
+          {file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name) ? <><video muted playsInline preload="metadata" src={url}/><VideoPlayOverlay/></> : <img alt={file.name} src={url}/>}
           {percent !== null ? <span className="media-picker-progress" role="status" aria-label={t(`Yükleniyor %${percent}`, `Uploading ${percent}%`)}>%{percent}</span> : null}
           <button aria-label={t(`${file.name} dosyasını kaldır`, `Remove ${file.name}`)} className="media-picker-remove" disabled={uploading} onClick={() => { setNotice(""); onChange(files.filter((_, i) => i !== index)); }} title={t("Kaldır", "Remove")} type="button"><Trash2 size={15}/></button>
         </div>;
       })}
+      {existing.map((item, index) => <div className="media-picker-item is-existing" key={item.id}>
+        {item.type === "video" ? <><video muted playsInline preload="metadata" src={resolveMediaUrl(item.url)}/><VideoPlayOverlay/></> : <img alt={t(`Yüklü medya ${index + 1}`, `Uploaded media ${index + 1}`)} src={resolveMediaUrl(item.url)}/>}
+        {onRemoveExisting ? <button aria-label={t(`Yüklü medya ${index + 1} kaldır`, `Remove uploaded media ${index + 1}`)} className="media-picker-remove" disabled={uploading} onClick={() => { setNotice(""); onRemoveExisting(item.id); }} title={t("Kaldır", "Remove")} type="button"><Trash2 size={15}/></button> : null}
+      </div>)}
       {addTile("end")}
     </div> : null}
   </>;

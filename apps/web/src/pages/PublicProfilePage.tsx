@@ -1,8 +1,8 @@
 import { FollowStar } from "../components/MemberSignals";
 import { MediaViewer } from "../components/MediaAlbum";
+import { VideoPlayOverlay } from "../components/VideoPlayOverlay";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Play,
   BadgeCheck,
   Building2,
   Briefcase,
@@ -317,7 +317,7 @@ export function PublicProfilePage() {
                   type="button"
                 >
                   {media.type === "video" ? (
-                    <><video muted preload="metadata" src={resolveMediaUrl(media.url)} /><Play className="profile-video-indicator" size={20} aria-label={t("Video", "Video")} /></>
+                    <><video muted preload="metadata" src={resolveMediaUrl(media.url)} /><VideoPlayOverlay label={t("Video", "Video")} /></>
                   ) : (
                     <img alt="" src={resolveMediaUrl(media.url)} />
                   )}{" "}

@@ -1,5 +1,5 @@
 import { ReportTargetType } from "@prisma/client";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUrl, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUrl, IsUUID, Max, MaxLength, Min } from "class-validator";
 
 export class CreateMediaDto {
   @IsUrl()
@@ -43,8 +43,8 @@ export class CreateCommentDto {
 }
 
 export class UpdateCommentDto {
+  // 28/11 #2, #3: medyalı / anketli gönderinin metni boşaltılabilir; boş metin serviste denetlenir.
   @IsString()
-  @MinLength(1)
   @MaxLength(3000)
   body!: string;
 }
