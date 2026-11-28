@@ -30,6 +30,7 @@ import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { RichText } from "../components/RichText";
 import { ContentComments } from "../components/ContentComments";
+import { usePostAnchorScroll } from "../lib/postAnchor";
 import { userProfilePath } from "../components/UserIdentityLink";
 import { NotificationDialog, ShareDialog } from "../components/ContentDialogs";
 import { ReportDialog } from "../components/ReportDialog";
@@ -128,10 +129,8 @@ export function TagsPage() {
     queryFn: () => listTagComments(tag!.id),
     enabled: Boolean(tag),
   });
-  useEffect(() => {
-    if (!comments.data || !window.location.hash.startsWith("#post-")) return;
-    window.requestAnimationFrame(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "center" }));
-  }, [comments.data]);
+  // 28/11 #14: "#post-<id>" çapası ilgili gönderiye kaydırır ve gönderiyi kısa süre vurgular.
+  usePostAnchorScroll(Boolean(comments.data));
   const relatedUsers = useQuery({ queryKey: ["tag", tag?.id, "related-users"], queryFn: () => listTagRelatedUsers(tag!.id), enabled: Boolean(tag) });
   const relatedEvents = useQuery({ queryKey: ["tag", tag?.id, "future-events"], queryFn: () => listEvents(new URLSearchParams({ tag: tag!.slug, dateFrom: new Date().toISOString().slice(0, 10), pageSize: "1" })), enabled: Boolean(tag) });
   const following = useQuery({

@@ -19,7 +19,7 @@ import {
   UserPlus,
   UserMinus,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   createContentComment,
@@ -45,6 +45,7 @@ import { userProfilePath } from "./UserIdentityLink";
 import { ReportDialog } from "./ReportDialog";
 import { ComposerTips } from "./ComposerTips";
 import { ShareDialog } from "./ContentDialogs";
+import { usePostAnchorScroll } from "../lib/postAnchor";
 import { hasPostMedia, totalPostMedia } from "../lib/postMedia";
 import { MediaPicker } from "./MediaPicker";
 import { useIsMobile } from "../lib/useIsMobile";
@@ -101,14 +102,8 @@ export function ContentComments({
     queryFn: () => listContentComments(targetType, targetId),
   });
   const { canUseGuestLists: canAddGuest } = useGuestListEntitlement(canManage);
-  useEffect(() => {
-    if (!comments.data || !window.location.hash.startsWith("#post-")) return;
-    window.requestAnimationFrame(() =>
-      document
-        .getElementById(window.location.hash.slice(1))
-        ?.scrollIntoView({ block: "center" }),
-    );
-  }, [comments.data]);
+  // 28/11 #12–#14: "#post-<id>" çapası (Akış kartları, paylaşılan bağlantılar) ilgili gönderiye kaydırır.
+  usePostAnchorScroll(Boolean(comments.data));
   const pendingUpload = useRef<{ key: string; id: string; body: string; uploaded: Set<File>; pollPending: boolean } | null>(null);
   const create = useMutation({
     mutationFn: async () => {

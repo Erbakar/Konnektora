@@ -1,4 +1,5 @@
 import { audienceAllows } from "../common/privacy-context";
+import { deriveEventSummary, resyncedEventSummary } from "./event-summary";
 import { assessInvitees } from "../common/invite-assessment";
 import { actorLabel, isUndiscoverable, notifyEntityCreated, notifyEntityChanges, notifyUserActivity, notifyMembershipInvite, recordActivity } from "../notifications/activity-events";
 import { ticketSalesEligibility, ticketSalesRequirement } from "../common/ticket-sales-eligibility";
@@ -1696,6 +1697,13 @@ export class EventsService {
       updatedBy: userId ? { connect: { id: userId } } : undefined,
     };
 
+    // 28/11 #21: özet açıklamadan otomatik türetildiyse açıklama değiştiğinde özet de güncellenir (Akış kartları güncel kalır).
+    if (!input.summary && input.description !== undefined) {
+      const existing = await this.prisma.event.findUnique({ where: { id }, select: { title: true, summary: true, description: true } });
+      const summary = existing ? resyncedEventSummary(existing, { title: input.title, description: input.description }) : undefined;
+      if (summary) data.summary = summary;
+    }
+
     if (input.title) {
       const current = await this.prisma.event.findUnique({
         where: { id },
@@ -1934,10 +1942,7 @@ export class EventsService {
       return summary;
     }
 
-    const description = input.description.trim().replace(/\s+/g, " ");
-    return description.length > 300
-      ? `${description.slice(0, 297)}...`
-      : description || input.title;
+    return deriveEventSummary(input.title, input.description);
   }
 
   private resolveTimezone(city?: string | null, country?: string | null) {
