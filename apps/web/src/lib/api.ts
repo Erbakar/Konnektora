@@ -158,6 +158,8 @@ import {
   type UserMessageType,
   type UserBlock,
 } from "@konnektora/shared";
+// 28/11 #1: trend aramalar (ayrı satır, birleştirmede çakışmasın diye)
+import { searchTrendingSchema, type SearchTrending } from "@konnektora/shared";
 import { z } from "zod";
 import { mockEvents, mockTags } from "./mockData";
 
@@ -11393,3 +11395,13 @@ export function getCampaignProgress() { return requestJson("/campaigns/me", camp
 const campaignRewardSchema = z.object({ id: z.string(), userId: z.string(), tier: z.string(), plan: z.string(), months: z.number(), expiresAt: z.string(), grantedById: z.string().nullable(), note: z.string().nullable(), createdAt: z.string() });
 export function grantInstagramCampaign(userId: string, note?: string) { return requestJson(`/admin/campaigns/instagram/${userId}`, campaignRewardSchema, { auth: "admin", method: "POST", body: JSON.stringify(note ? { note } : {}) }); }
 export function listCampaignRewards() { return requestJson("/admin/campaigns/rewards", z.array(campaignRewardSchema), { auth: "admin" }); }
+/** 28/11 #1: "Trend aramalar" listesi; okunamazsa boş liste (arama kutusu yine çalışır). */
+export async function listTrendingSearches(): Promise<SearchTrending> {
+  try { return await requestJson("/discover/search/trending", searchTrendingSchema, { auth: "user" }); } catch { return { items: [] }; }
+}
+/** 28/11 #1: başlık araması / arama sayfasındaki aramayı trend için kaydeder; hata kullanıcıya yansımaz. */
+export async function logSearchQuery(query: string, source: "header" | "search_page"): Promise<void> {
+  const q = query.trim().slice(0, 100);
+  if (q.replace(/^[@#]+/, "").length < 2) return;
+  try { await requestJson("/discover/search/log", z.unknown(), { auth: "user", method: "POST", body: JSON.stringify({ q, source }) }); } catch { /* kayıt isteğe bağlı */ }
+}

@@ -42,6 +42,7 @@ import { EmbeddedMedia } from "../components/EmbeddedMedia";
 import { GuestListAction } from "../components/GuestListAction";
 import { formatPostDateTime } from "../lib/formats";
 import type { ReportTargetType, TagSentiment } from "@konnektora/shared";
+import { TagNotFound } from "../components/TagNotFound";
 import {
   createTagComment,
   createUserTag,
@@ -408,13 +409,7 @@ export function TagsPage() {
       </section>
     );
   if (!tag && !tags.isLoading)
-    return (
-      <section className="page empty-state">
-        <Hash size={42} />
-        <h1>{t("İlgi alanı bulunamadı", "Interest not found")}</h1>
-        <Link to="/tags">{t("Tüm ilgi alanları", "All interests")}</Link>
-      </section>
-    );
+    return <TagNotFound language={language} slug={slug} tags={tags.data ?? []} />;
   if (!tag) return <section className="page empty-state">{t("Yükleniyor…", "Loading…")}</section>;
   return (
     <section className="page">

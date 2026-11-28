@@ -1779,3 +1779,9 @@ export { injectSocialPreview, type SocialPreview } from "./socialPreview.js";
 
 // Approved curator revenue document, 12 October 2026. Defaults apply only to new agreements.
 export const curatorDefaultRates: Record<string, number> = { event_gate: 50, sponsorship: 30, ticket_commission: 30, corporate_subscription: 30, individual_subscription: 10, researcher_subscription: 20, extra_invite: 30, extra_message: 30, event_banner_ad: 30, tag_sponsorship_ad: 30, tag_theme_ad: 30, referral: 5 };
+
+/** 28/11 #1: başlık aramasındaki "Trend aramalar" (önce son 6 saat, sonra son 48 saat). */
+export const searchTrendingSchema = z.object({
+  items: z.array(z.object({ query: z.string(), count: z.number().int().nonnegative(), window: z.enum(["6h", "48h"]) })),
+});
+export type SearchTrending = z.infer<typeof searchTrendingSchema>;

@@ -1955,3 +1955,16 @@ model CampaignReward {
  @@index([createdAt])
  @@map("campaign_rewards")
 }
+
+/// 28/11 #1: "Trend aramalar" için arama kayıtları (başlık araması ve arama sayfası).
+model SearchQueryLog {
+ id String @id @default(uuid())
+ query String @db.VarChar(100)
+ normalized String @db.VarChar(100)
+ userId String? @map("user_id")
+ source String @default("search_page") @db.VarChar(20)
+ createdAt DateTime @default(now()) @map("created_at")
+ @@index([createdAt])
+ @@index([normalized, createdAt])
+ @@map("search_query_logs")
+}
