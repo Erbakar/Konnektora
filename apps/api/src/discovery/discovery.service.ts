@@ -284,6 +284,8 @@ export class DiscoveryService {
     const rawActivities = [
       ...activityEvents.map((item) => ({
         ...this.eventItem(item),
+        // 28/11 #21: kart her istekte etkinliğin güncel açıklamasını gösterir (özet yalnız açıklama yoksa).
+        subtitle: item.description?.trim() || item.summary,
         action: "Etkinlik oluşturuldu",
         occurredAt: item.createdAt,
         ownerId: item.createdById,
