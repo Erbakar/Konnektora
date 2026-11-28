@@ -2249,11 +2249,11 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                 ) : null}
                 {eventFormat !== "offline" ? (
                   <label>
-                    {t("Canlı yayın URL'si", "Live stream URL")}
+                    {/* 28/11 #30: canlı yayın URL'si opsiyonel; boş bırakılırsa detayda "Henüz belirtilmedi." yazar. */}
+                    {t("Canlı yayın URL'si (opsiyonel)", "Live stream URL (optional)")}
                     <input
                       defaultValue={formEvent?.liveUrl ?? ""}
                       name="liveUrl"
-                      required
                       inputMode="url"
                       type="text"
                       placeholder="https://..."

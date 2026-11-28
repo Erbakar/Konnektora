@@ -102,12 +102,19 @@ export class EventsService {
     }
 
     if (query.q) {
+      // 28/11 #44: arama; mekân adı, etkinlik etiketleri ve program (line-up) satırlarındaki etiket adlarıyla da eşleşir.
+      const tagText = query.q.trim().replace(/^#+/, "") || query.q;
+      const lineupEventIds = await this.lineupSearchEventIds(tagText);
       andFilters.push({
         OR: [
           { title: { contains: query.q, mode: "insensitive" } },
           { summary: { contains: query.q, mode: "insensitive" } },
           { description: { contains: query.q, mode: "insensitive" } },
           { organizerName: { contains: query.q, mode: "insensitive" } },
+          { locationName: { contains: query.q, mode: "insensitive" } },
+          { place: { is: { name: { contains: query.q, mode: "insensitive" } } } },
+          { tags: { some: { tag: { name: { contains: tagText, mode: "insensitive" }, status: "active" } } } },
+          ...(lineupEventIds.length ? [{ id: { in: lineupEventIds } }] : []),
         ],
       });
     }
@@ -1874,6 +1881,23 @@ export class EventsService {
   async archiveManagedEvent(id: string, user: User) {
     await this.ensureCanManageParticipants(id, user);
     return this.archiveEvent(id, user.id);
+  }
+
+  /** 28/11 #44: program (line-up) satır başlıklarında aranan metni (ör. bir etiket adı) içeren etkinlik kimlikleri. */
+  private async lineupSearchEventIds(text: string): Promise<string[]> {
+    const needle = text.trim();
+    if (!needle) return [];
+    const pattern = `%${needle.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT e.id FROM events e
+        WHERE e.status = 'published' AND jsonb_typeof(e.lineup::jsonb) = 'array'
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(e.lineup::jsonb) AS item WHERE item->>'title' ILIKE ${pattern})
+        LIMIT 500`;
+      return (rows ?? []).map((row) => row.id);
+    } catch {
+      return [];
+    }
   }
 
   private mapEvent(event: any) {

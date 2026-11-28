@@ -39,6 +39,7 @@ import {
   createBlock,
   getContentNotification,
   getEvent,
+  getMyProfile,
   getUserSession,
   listEventTicketTypes,
   listEventParticipants,
@@ -56,6 +57,12 @@ import {
 import { useLanguage } from "../lib/i18n";
 import { useInviteLinkRef } from "../lib/useInviteLinkRef";
 import { eventInstagramCaption, eventPostInstagramCaption } from "../lib/shareCaptions";
+import { DistanceLabel } from "../components/DistanceLabel";
+import { LiveStreamBar } from "../components/LiveStreamBar";
+import { eventDistanceCoordinates } from "../lib/eventLocation";
+import { liveStreamBarWindow } from "../lib/liveStreamBar";
+import { viewerLocalStartNotice } from "../lib/viewerTimeZone";
+import "../styles/nov28-events-places.css";
 
 export function EventDetailPage() {
   const { language } = useLanguage();
@@ -83,7 +90,15 @@ export function EventDetailPage() {
     queryFn: () => getEvent(slug),
     enabled: Boolean(slug),
     retry: false,
+    // 28/11 #50: canlı yayın bandı penceresinde (ve 2 saat öncesinden) canlı URL sayfa yenilenmeden yansısın.
+    refetchInterval: (query) => {
+      const liveWindow = query.state.data ? liveStreamBarWindow(query.state.data) : null;
+      const now = Date.now();
+      return liveWindow && now >= liveWindow.opensAt - 2 * 60 * 60 * 1000 && now < liveWindow.closesAt ? 30_000 : false;
+    },
   });
+  // 28/11 #29: ayarlardaki konumun zaman dilimi etkinliğinkinden farklıysa yerel başlangıç saati gösterilir.
+  const viewerProfileQuery = useQuery({ queryKey: ["my-profile", user?.id, "event-local-time"], queryFn: getMyProfile, enabled: Boolean(user), staleTime: 5 * 60_000 });
   useInviteLinkRef("event", event?.id, slug);
   const canManage = Boolean(event && user && (event.createdById === user.id || ["accepted", "attended", "not_attending"].includes(event.viewerParticipation?.status ?? "") && ["organizer", "manager"].includes(event.viewerParticipation!.role) || ["admin", "super_admin", "curator"].includes(user.role)));
   const ticketTypesQuery = useQuery({
@@ -211,6 +226,8 @@ export function EventDetailPage() {
     return <NotFoundPage kind="event" />;
   }
   const eventTagIds = new Set(event.tags.map((tag) => tag.id));
+  const distanceCoordinates = eventDistanceCoordinates(event);
+  const viewerLocalStart = viewerLocalStartNotice({ eventTimeZone: event.timezone, startsAt: event.startsAt, viewer: viewerProfileQuery.data, language });
   const eventCutoff = event.endsAt
     ? new Date(event.endsAt).getTime() + 12 * 60 * 60 * 1000
     : new Date(event.startsAt).getTime() + 24 * 60 * 60 * 1000;
@@ -227,7 +244,7 @@ export function EventDetailPage() {
     <article className="page detail-page">
       <ContentMediaGallery targetType="event" targetId={event.id} canManage={canManage} coverImageUrl={event.coverImageUrl} coverAlt={event.title} />
       <p className="eyebrow">
-        {event.format === "online" ? language === "tr" ? "ÇEVRİM İÇİ" : "ONLINE" : event.format === "hybrid" ? language === "tr" ? "HİBRİT" : "HYBRID" : language === "tr" ? "YÜZ YÜZE" : "IN PERSON"} {language === "tr" ? "ETKİNLİK" : "EVENT"} – {event.visibility === "open" ? language === "tr" ? "HERKESE AÇIK" : "OPEN TO EVERYONE" : event.visibility === "approval_required" ? language === "tr" ? "ONAY GEREKLİ" : "APPROVAL REQUIRED" : event.visibility === "hidden" ? language === "tr" ? "GİZLİ: SADECE DAVETLİLER GÖREBİLİR" : "HIDDEN: ONLY INVITEES CAN SEE IT" : language === "tr" ? "SADECE DAVETLİ" : "INVITE ONLY"}
+        {event.format === "online" ? language === "tr" ? "ÇEVRİM İÇİ" : "ONLINE" : event.format === "hybrid" ? language === "tr" ? "FİZİKSEL & ONLINE" /* 28/11 #51 */ : "IN PERSON & ONLINE" : language === "tr" ? "YÜZ YÜZE" : "IN PERSON"} {language === "tr" ? "ETKİNLİK" : "EVENT"} – {event.visibility === "open" ? language === "tr" ? "HERKESE AÇIK" : "OPEN TO EVERYONE" : event.visibility === "approval_required" ? language === "tr" ? "ONAY GEREKLİ" : "APPROVAL REQUIRED" : event.visibility === "hidden" ? language === "tr" ? "GİZLİ: SADECE DAVETLİLER GÖREBİLİR" : "HIDDEN: ONLY INVITEES CAN SEE IT" : language === "tr" ? "SADECE DAVETLİ" : "INVITE ONLY"}
       </p>
       <h1><a href={`/events/${event.slug}`}>{event.title}</a></h1>
       <div className="detail-meta">
@@ -241,6 +258,8 @@ export function EventDetailPage() {
           {event.format === "hybrid" ? "Online & " : null}
           {event.format === "online" ? (language === "tr" ? "Çevrim içi" : "Online") : event.place ? <Link to={`/places/${event.place.slug}`}>{event.place.name} · {[event.place.address, localizeCityName(event.place.city, language), localizeCountryName(event.place.country, language)].filter(Boolean).join(", ")}</Link> : [event.locationName, event.locationAddress, localizeCityName(event.city, language), localizeCountryName(event.country, language)].filter(Boolean).join(", ") || (language === "tr" ? "Konum belirtilmedi" : "Location not specified")}
         </span>
+        {/* 28/11 #37: uzaklık adresten sonra, kurucudan önce; yeri belirtilmemiş/çevrim içi etkinlikte gösterilmez. */}
+        {distanceCoordinates ? <DistanceLabel latitude={distanceCoordinates.latitude} longitude={distanceCoordinates.longitude}/> : null}
         <span>
           <ShieldCheck size={16} />
           {event.createdById ? <><FollowStar id={event.createdById}/><Link to={`/users/id/${event.createdById}`}>{event.organizerName || (language === "tr" ? "Konnektora topluluğu" : "Konnektora community")}</Link></> : event.organizerName || (language === "tr" ? "Konnektora topluluğu" : "Konnektora community")}
@@ -438,7 +457,7 @@ export function EventDetailPage() {
         <RichText text={!overviewExpanded && event.description.length > 650 ? `${event.description.slice(0, 650).trim()}…` : event.description} />
         {event.description.length > 650 ? <button className="text-action" onClick={() => setOverviewExpanded((expanded) => !expanded)} type="button">{overviewExpanded ? language === "tr" ? "Daha az göster" : "Show less" : language === "tr" ? "Devamını göster" : "Show more"}</button> : null}
       </section>
-      {moreInfoOpen ? <div className="dialog-backdrop" role="presentation" onMouseDown={() => setMoreInfoOpen(false)}><section aria-modal="true" aria-labelledby="event-more-title" className="content-dialog event-more-dialog" onMouseDown={(event) => event.stopPropagation()} role="dialog"><div className="section-header"><div><p className="eyebrow">{language === "tr" ? "Etkinlik ve mekân" : "Event and place"}</p><h2 id="event-more-title">{event.title}</h2></div><button onClick={() => setMoreInfoOpen(false)} type="button">{language === "tr" ? "Kapat" : "Close"}</button></div>{event.format !== "online" && event.latitude != null && event.longitude != null ? <LocationMap items={[{ id: event.id, title: event.place?.name ?? event.locationName ?? event.title, latitude: event.latitude, longitude: event.longitude, location: [event.place?.address || event.locationAddress, localizeCityName(event.city ?? event.place?.city, language), localizeCountryName(event.country ?? event.place?.country, language)].filter(Boolean).join(", ") }]} /> : null}<dl className="event-more-facts"><div><dt>{language === "tr" ? "Zaman" : "Time"}</dt><dd>{formatEventDateRange(event.startsAt, event.endsAt, { withDuration: true, locale })} ({formatTimeZoneOffset(event.timezone, event.startsAt)})</dd></div><div><dt>Format</dt><dd>{event.format === "online" ? language === "tr" ? "Çevrim içi" : "Online" : event.format === "hybrid" ? language === "tr" ? "Hibrit" : "Hybrid" : language === "tr" ? "Yüz yüze" : "In person"}</dd></div><div><dt>{language === "tr" ? "Katılım" : "Access"}</dt><dd>{event.visibility === "open" ? language === "tr" ? "Herkese açık" : "Open to everyone" : event.visibility === "approval_required" ? language === "tr" ? "Onay gerekli" : "Approval required" : event.visibility === "hidden" ? language === "tr" ? "Gizli - sadece davetliler görebilir" : "Hidden - only invitees can see it" : language === "tr" ? "Sadece davetli" : "Invite only"}</dd></div>{event.format !== "online" ? <><div><dt>{language === "tr" ? "Etkinlik yeri" : "Event location"}</dt><dd>{event.place ? <Link to={`/places/${event.place.slug}`}>{event.place.name}</Link> : event.locationName || (language === "tr" ? "Konum adı belirtilmedi" : "Location name not provided")}</dd></div><div><dt>{language === "tr" ? "Adres" : "Address"}</dt><dd>{[event.place?.address || event.locationAddress, localizeCityName(event.city ?? event.place?.city, language), localizeCountryName(event.country ?? event.place?.country, language)].filter(Boolean).join(", ") || (event.latitude != null && event.longitude != null ? `${event.latitude}, ${event.longitude}` : language === "tr" ? "Adres belirtilmedi" : "Address not provided")}</dd></div></> : null}{event.format !== "offline" && event.liveUrl ? <div><dt>{language === "tr" ? "Canlı etkinlik bağlantısı" : "Live event URL"}</dt><dd><a href={event.liveUrl} rel="noreferrer" target="_blank">{event.liveUrl}<ExternalLink size={14}/></a></dd></div> : null}</dl></section></div> : null}
+      {moreInfoOpen ? <div className="dialog-backdrop" role="presentation" onMouseDown={() => setMoreInfoOpen(false)}><section aria-modal="true" aria-labelledby="event-more-title" className="content-dialog event-more-dialog" onMouseDown={(event) => event.stopPropagation()} role="dialog"><div className="section-header"><div><p className="eyebrow">{language === "tr" ? "Etkinlik ve mekân" : "Event and place"}</p><h2 id="event-more-title">{event.title}</h2></div><button onClick={() => setMoreInfoOpen(false)} type="button">{language === "tr" ? "Kapat" : "Close"}</button></div>{event.format !== "online" && event.latitude != null && event.longitude != null ? <LocationMap items={[{ id: event.id, title: event.place?.name ?? event.locationName ?? event.title, latitude: event.latitude, longitude: event.longitude, location: [event.place?.address || event.locationAddress, localizeCityName(event.city ?? event.place?.city, language), localizeCountryName(event.country ?? event.place?.country, language)].filter(Boolean).join(", ") }]} /> : null}<dl className="event-more-facts"><div><dt>{language === "tr" ? "Zaman" : "Time"}</dt><dd>{formatEventDateRange(event.startsAt, event.endsAt, { withDuration: true, locale })} ({formatTimeZoneOffset(event.timezone, event.startsAt)}){viewerLocalStart ? <small className="event-viewer-local-start">{viewerLocalStart}</small> : null}</dd></div><div><dt>Format</dt><dd>{event.format === "online" ? language === "tr" ? "Çevrim içi" : "Online" : event.format === "hybrid" ? language === "tr" ? "Hibrit" : "Hybrid" : language === "tr" ? "Yüz yüze" : "In person"}</dd></div><div><dt>{language === "tr" ? "Katılım" : "Access"}</dt><dd>{event.visibility === "open" ? language === "tr" ? "Herkese açık" : "Open to everyone" : event.visibility === "approval_required" ? language === "tr" ? "Onay gerekli" : "Approval required" : event.visibility === "hidden" ? language === "tr" ? "Gizli - sadece davetliler görebilir" : "Hidden - only invitees can see it" : language === "tr" ? "Sadece davetli" : "Invite only"}</dd></div>{event.format !== "online" ? <><div><dt>{language === "tr" ? "Etkinlik yeri" : "Event location"}</dt><dd>{event.place ? <Link to={`/places/${event.place.slug}`}>{event.place.name}</Link> : event.locationName || (language === "tr" ? "Konum adı belirtilmedi" : "Location name not provided")}</dd></div><div><dt>{language === "tr" ? "Adres" : "Address"}</dt><dd>{[event.place?.address || event.locationAddress, localizeCityName(event.city ?? event.place?.city, language), localizeCountryName(event.country ?? event.place?.country, language)].filter(Boolean).join(", ") || (event.latitude != null && event.longitude != null ? `${event.latitude}, ${event.longitude}` : language === "tr" ? "Adres belirtilmedi" : "Address not provided")}</dd></div></> : null}{event.format !== "offline" ? <div><dt>{language === "tr" ? "Canlı etkinlik bağlantısı" : "Live event URL"}</dt><dd>{event.liveUrl ? <a href={event.liveUrl} rel="noreferrer" target="_blank">{event.liveUrl}<ExternalLink size={14}/></a> : language === "tr" ? "Henüz belirtilmedi." /* 28/11 #30 */ : "Not specified yet."}</dd></div> : null}</dl></section></div> : null}
       {ticketTypesQuery.data?.length ? (
         <section className="admin-form event-ticket-summary" id="tickets">
           <h2>{language === "tr" ? "Biletler" : "Tickets"}</h2>
@@ -456,6 +475,8 @@ export function EventDetailPage() {
           </button>
         </section>
       ) : null}
+      {/* 28/11 #50: Biletler ile Program arasında canlı yayın bandı. */}
+      <LiveStreamBar event={event} />
       {event.timeline ? (
         <section className="admin-form">
           <h2>{language === "tr" ? "Genel bakış" : "Overview"}</h2>

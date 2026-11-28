@@ -10,10 +10,11 @@ import { TagPicker } from "../components/TagPicker";
 import { CountryCityFields } from "../components/CountryCityFields";
 import { PlaceCard } from "../components/PlaceCard";
 import { useLanguage } from "../lib/i18n";
+import "../styles/nov28-events-places.css";
 
 const placeCopy = {
   tr: {
-    filterSearch: "Filtrele & Ara", filters: "Mekân filtreleri", search: "Arama", searchPlaceholder: "Hub, kafe, stüdyo...", city: "Şehir", cityPlaceholder: "İstanbul", country: "Ülke", countryPlaceholder: "Türkiye", choose: "Seçiniz...", chooseCountryFirst: "Önce ülke seç", tagNote: "Mekân türüne göre önerilen etiketler önce gösteriliyor; seçmeden mekâna eklenmez.", trending: "Trend etiketler", clear: "Filtreleri temizle",
+    filterSearch: "Filtrele & Ara", filters: "Mekân filtreleri", search: "Arama", searchPlaceholder: "Hub, kafe, stüdyo...", city: "Şehir", cityPlaceholder: "İstanbul", country: "Ülke", countryPlaceholder: "Türkiye", choose: "Seçiniz...", chooseCountryFirst: "Önce ülke seç...", tagNote: "Mekân türüne göre önerilen etiketler önce gösteriliyor; seçmeden mekâna eklenmez.", trending: "Trend etiketler", clear: "Filtreleri temizle",
     title: "Mekânlar", loading: "Yükleniyor", result: (count: number) => `${count} sonuç`, showMap: "Haritada göster", showList: "Listeyi göster", create: "Mekân oluştur", groups: "Mekân grupları",
     all: "Tümü", near: "Yakındaki mekânlar", popular: "Popüler mekânlar", newest: "Yeni mekânlar", forYou: "Sizin için", following: "Takip ettiklerim", mine: "Mekânlarım",
     newPlace: "Yeni mekân", name: "Ad", placeType: "Mekân türü", visibility: "Katılım tipi", open: "Herkese açık", approval: "Onay gerekli", inviteOnly: "Sadece davetli", media: "Fotoğraf ve videolar", managers: "Yönetici kullanıcı adları", description: "Açıklama", creating: "Oluşturuluyor", createPlace: "Mekânı oluştur", createFailed: "Mekân oluşturulamadı. Alanları kontrol et.",
@@ -21,7 +22,7 @@ const placeCopy = {
     mineEmpty: "Üyesi ve yöneticisi olduğunuz mekânlar burada gösterilecek", noMatch: "Bu filtrelerle mekân bulunamadı", none: "Henüz mekân eklenmedi", changeFilters: "Filtreleri değiştirerek yeniden deneyebilirsin.", noneCopy: "Topluluk mekânları oluşturulduğunda burada listelenecek.", first: "İlk mekânı oluştur",
   },
   en: {
-    filterSearch: "Filter & Search", filters: "Place filters", search: "Search", searchPlaceholder: "Hub, cafe, studio...", city: "City", cityPlaceholder: "London", country: "Country", countryPlaceholder: "United Kingdom", choose: "Select...", chooseCountryFirst: "Select a country first", tagNote: "Tags suggested for the place type appear first and are not added until you select them.", trending: "Trending tags", clear: "Clear filters",
+    filterSearch: "Filter & Search", filters: "Place filters", search: "Search", searchPlaceholder: "Hub, cafe, studio...", city: "City", cityPlaceholder: "London", country: "Country", countryPlaceholder: "United Kingdom", choose: "Select...", chooseCountryFirst: "Select a country first...", tagNote: "Tags suggested for the place type appear first and are not added until you select them.", trending: "Trending tags", clear: "Clear filters",
     title: "Places", loading: "Loading", result: (count: number) => `${count} results`, showMap: "Show on map", showList: "Show list", create: "Create place", groups: "Place groups",
     all: "All", near: "Places nearby", popular: "Popular places", newest: "New places", forYou: "For you", following: "Following", mine: "My places",
     newPlace: "New place", name: "Name", placeType: "Place type", visibility: "Access type", open: "Open to everyone", approval: "Approval required", inviteOnly: "Invite only", media: "Photos and videos", managers: "Manager usernames", description: "Description", creating: "Creating", createPlace: "Create place", createFailed: "Place could not be created. Check the fields.",
@@ -131,11 +132,12 @@ export function PlacesPage() {
       {!createOpen ? <><button className="mobile-filter-toggle secondary-action" aria-expanded={filtersOpen} aria-controls="place-filters" onClick={() => setFiltersOpen((open) => !open)} type="button"><ListFilter size={18}/> {c.filterSearch}</button>
       <aside className={`filters places-filters ${filtersOpen ? "mobile-filters-open" : ""}`} id="place-filters">
         <h2>{c.filters}</h2>
+        {/* 28/11 #45: "Filtreleri temizle" Etkinlikler sayfasındaki gibi başlığın hemen altında. */}
+        {hasFilters ? <button className="clear-filters-link" onClick={() => setSearchParams({})} type="button">{c.clear}</button> : null}
         <label>{c.search}<input value={searchParams.get("q") ?? ""} onChange={(event) => updateFilter("q", event.target.value)} placeholder={c.searchPlaceholder} /></label>
         {/* 26/11 #114: Ülke ve Şehir açılır listeden seçilir (önce Ülke); ülke seçilmeden şehir pasiftir. */}
         <CountryCityFields cityDropdown countryLabel={c.country} cityLabel={c.city} defaultCountry={searchParams.get("country") ?? ""} defaultCity={searchParams.get("city") ?? ""} key={`${searchParams.get("country") ?? ""}|${searchParams.get("city") ?? ""}`} onChange={(country, city) => updateLocationFilter(country, city)} placeholders={{ country: c.choose, city: c.choose, cityWithoutCountry: c.chooseCountryFirst }}/>
         {tagsQuery.data?.length ? <div className="place-trendy-tags"><strong>{c.trending}</strong><div className="tag-cloud">{[...tagsQuery.data].filter((tag) => (tag.placeCount ?? 0) > 0).sort((a, b) => (b.placeCount ?? 0) - (a.placeCount ?? 0) || b.usageCount - a.usageCount).slice(0, 10).map((tag) => <button className={searchParams.get("tag") === tag.slug ? "active" : ""} key={tag.id} onClick={() => updateFilter("tag", searchParams.get("tag") === tag.slug ? "" : tag.slug)} type="button">#{tag.name} ({tag.placeCount})</button>)}</div></div> : null}
-        {hasFilters ? <button className="clear-filters-link" onClick={() => setSearchParams({})} type="button">{c.clear}</button> : null}
       </aside></> : null}
       <div className="places-content">
         <div className="section-header places-page-header"><h1>{createOpen ? c.newPlace : c.title}</h1><div className="row-actions">{!createOpen ? <><span className="page-result-count">{placesQuery.isLoading ? c.loading : c.result(placeList?.total ?? 0)}</span><button className="create-inline-link" onClick={() => setMapOpen((open) => !open)}><MapPinned size={16}/>{mapOpen ? c.showList : c.showMap}</button></> : <Link className="create-inline-link" to="/places">{c.title}</Link>}{user && !createOpen ? <button className="create-inline-link" onClick={() => { setCreateOpen(true); setSearchParams({ create: "1" }); }} type="button"><Plus size={16}/> {c.create}</button> : null}</div></div>

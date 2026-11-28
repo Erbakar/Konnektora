@@ -22,6 +22,9 @@ export function LocationPicker({ addressName, latitudeName = "latitude", longitu
   const [address, setAddress] = useState(defaultAddress);
   const [latitude, setLatitude] = useState(initialLat);
   const [longitude, setLongitude] = useState(initialLon);
+  // 28/11 #34: harita varsayılan merkezde (İstanbul) açılır ama kullanıcı konum seçmedikçe koordinat gönderilmez;
+  // aksi hâlde yeri belirtilmemiş etkinlik/mekânlar İstanbul koordinatıyla kaydedilip kartlarda "13 km" gibi uzaklık gösteriyordu.
+  const [pinned, setPinned] = useState(defaultLatitude != null && defaultLongitude != null);
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState("");
   const mapElement = useRef<HTMLDivElement>(null);
@@ -34,7 +37,7 @@ export function LocationPicker({ addressName, latitudeName = "latitude", longitu
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap contributors", maxZoom: 19 }).addTo(map);
     const icon = L.divIcon({ className: "location-picker-pin", html: "<span>●</span>", iconAnchor: [12, 24], iconSize: [24, 24] });
     const marker = L.marker([initialLat, initialLon], { draggable: true, icon }).addTo(map);
-    const update = (lat: number, lon: number) => { setLatitude(Number(lat.toFixed(7))); setLongitude(Number(lon.toFixed(7))); marker.setLatLng([lat, lon]); };
+    const update = (lat: number, lon: number) => { setPinned(true); setLatitude(Number(lat.toFixed(7))); setLongitude(Number(lon.toFixed(7))); marker.setLatLng([lat, lon]); };
     marker.on("dragend", () => { const point = marker.getLatLng(); update(point.lat, point.lng); });
     map.on("click", (event) => update(event.latlng.lat, event.latlng.lng));
     mapRef.current = map;
@@ -45,6 +48,7 @@ export function LocationPicker({ addressName, latitudeName = "latitude", longitu
   }, [initialLat, initialLon]);
 
   function move(lat: number, lon: number, zoom = 16) {
+    setPinned(true);
     setLatitude(Number(lat.toFixed(7)));
     setLongitude(Number(lon.toFixed(7)));
     markerRef.current?.setLatLng([lat, lon]);
@@ -73,5 +77,5 @@ export function LocationPicker({ addressName, latitudeName = "latitude", longitu
     finally { setSearching(false); }
   }
 
-  return <div className="location-picker"><label htmlFor={addressId}>{language === "tr" ? "Adres (veya enlem boylam)" : "Address (or latitude, longitude)"}</label><span className="location-picker-address"><input id={addressId} maxLength={240} name={addressName} onBlur={() => { if (!parseCoordinates(address)) void locateAddress(); }} onChange={(event) => setAddress(event.target.value)} placeholder={language === "tr" ? "Adres veya 41.0082, 28.9784" : "Address or 41.0082, 28.9784"} value={address}/><button disabled={searching} onClick={() => void locateAddress()} type="button">{searching ? language === "tr" ? "Aranıyor…" : "Searching…" : language === "tr" ? "Haritada bul" : "Find on map"}</button></span><div className="location-picker-map" ref={mapElement}/><input name={latitudeName} type="hidden" value={latitude}/><input name={longitudeName} type="hidden" value={longitude}/><small>{message || (language === "tr" ? "Adresten otomatik konum bulabilir, haritaya tıklayabilir veya pini sürükleyebilirsiniz." : "Find the location from the address automatically, click the map or drag the pin.")}</small></div>;
+  return <div className="location-picker"><label htmlFor={addressId}>{language === "tr" ? "Adres (veya enlem boylam)" : "Address (or latitude, longitude)"}</label><span className="location-picker-address"><input id={addressId} maxLength={240} name={addressName} onBlur={() => { if (!parseCoordinates(address)) void locateAddress(); }} onChange={(event) => setAddress(event.target.value)} placeholder={language === "tr" ? "Adres veya 41.0082, 28.9784" : "Address or 41.0082, 28.9784"} value={address}/><button disabled={searching} onClick={() => void locateAddress()} type="button">{searching ? language === "tr" ? "Aranıyor…" : "Searching…" : language === "tr" ? "Haritada bul" : "Find on map"}</button></span><div className="location-picker-map" ref={mapElement}/><input name={latitudeName} type="hidden" value={pinned ? latitude : ""}/><input name={longitudeName} type="hidden" value={pinned ? longitude : ""}/><small>{message || (language === "tr" ? "Adresten otomatik konum bulabilir, haritaya tıklayabilir veya pini sürükleyebilirsiniz." : "Find the location from the address automatically, click the map or drag the pin.")}</small></div>;
 }

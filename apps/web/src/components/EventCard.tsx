@@ -6,12 +6,14 @@ import { DistanceLabel } from "./DistanceLabel";
 import { getUserSession, recordContentImpression, rememberContentSource, resolveMediaUrl } from "../lib/api";
 import { formatEventDateRange, localizeCityName, localizeCountryName } from "../lib/formats";
 import { useLanguage } from "../lib/i18n";
+import { eventDistanceCoordinates } from "../lib/eventLocation";
 
-export function EventCard({ event, displayTitle, nearby = false }: { event: Event; displayTitle?: string; nearby?: boolean }) {
+export function EventCard({ event, displayTitle, nearby = false, showDistance = true }: { event: Event; displayTitle?: string; nearby?: boolean; /** 28/11 #35: mekân detayındaki etkinlik kartlarında uzaklık gösterilmez. */ showDistance?: boolean }) {
   const cardRef = useRef<HTMLElement>(null);
   const { language } = useLanguage();
   const locale = language === "tr" ? "tr-TR" : "en-GB";
   const viewer = getUserSession();
+  const distanceCoordinates = showDistance ? eventDistanceCoordinates(event) : null;
   const city = localizeCityName(event.city, language);
   const country = localizeCountryName(event.country, language);
   const venue = event.place?.name ?? event.locationName;
@@ -80,7 +82,7 @@ export function EventCard({ event, displayTitle, nearby = false }: { event: Even
           <Users size={16} />
           {communitySummary}
         </span>
-        <DistanceLabel latitude={event.latitude} longitude={event.longitude}/>
+        {distanceCoordinates ? <DistanceLabel latitude={distanceCoordinates.latitude} longitude={distanceCoordinates.longitude}/> : null}
       </div>
     </article>
   );
