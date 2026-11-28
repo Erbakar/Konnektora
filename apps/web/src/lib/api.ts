@@ -158,6 +158,8 @@ import {
   type UserMessageType,
   type UserBlock,
 } from "@konnektora/shared";
+// 28/11 #1: trend aramalar (ayrı satır, birleştirmede çakışmasın diye)
+import { searchTrendingSchema, type SearchTrending } from "@konnektora/shared";
 import { z } from "zod";
 import { mockEvents, mockTags } from "./mockData";
 
@@ -11375,4 +11377,15 @@ export function uploadTagCommentMediaWithProgress(commentId: string, file: File,
   const form = new FormData();
   form.set("file", normalizeMediaFile(file));
   return uploadFormWithProgress(`/tags/comments/${commentId}/media`, form, z.unknown(), onProgress);
+}
+
+/** 28/11 #1: "Trend aramalar" listesi; okunamazsa boş liste (arama kutusu yine çalışır). */
+export async function listTrendingSearches(): Promise<SearchTrending> {
+  try { return await requestJson("/discover/search/trending", searchTrendingSchema, { auth: "user" }); } catch { return { items: [] }; }
+}
+/** 28/11 #1: başlık araması / arama sayfasındaki aramayı trend için kaydeder; hata kullanıcıya yansımaz. */
+export async function logSearchQuery(query: string, source: "header" | "search_page"): Promise<void> {
+  const q = query.trim().slice(0, 100);
+  if (q.replace(/^[@#]+/, "").length < 2) return;
+  try { await requestJson("/discover/search/log", z.unknown(), { auth: "user", method: "POST", body: JSON.stringify({ q, source }) }); } catch { /* kayıt isteğe bağlı */ }
 }

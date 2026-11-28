@@ -46,11 +46,13 @@ describe("DiscoveryService", () => {
     expect(eventParticipant.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ event: expect.objectContaining({ AND: [hiddenAccess] }) }) }));
     event.findMany.mockClear();
     await service.search("gizli");
-    expect(event.findMany.mock.calls[0][0].where.AND).toEqual([{ OR: [{ visibility: { not: "hidden" } }] }]);
+    // 28/11 #1: arama güncel ve geçmiş etkinlikleri ayrı sorgular; ikisi de gizli filtresini taşır.
+    expect(event.findMany.mock.calls.length).toBe(2);
+    for (const [args] of event.findMany.mock.calls) expect(args.where.AND[0]).toEqual({ OR: [{ visibility: { not: "hidden" } }] });
     event.findMany.mockClear();
     user.findUnique.mockResolvedValue({ city: "Istanbul", country: "Türkiye", role: "curator" });
     await service.search("gizli", "viewer-id");
-    expect(event.findMany.mock.calls[0][0].where.AND).toEqual([{}]);
+    expect(event.findMany.mock.calls[0][0].where.AND[0]).toEqual({});
   });
 
   it("26/09 #2: nearby event cards show the venue name and fall back to the city", async () => {

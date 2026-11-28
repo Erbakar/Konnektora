@@ -27,6 +27,7 @@ import "./styles/nov19.css";
 import "./styles/nov23.css";
 import "./styles/nov26-places.css";
 import "./styles/nov26-media.css";
+import "./styles/nov28-search.css";
 
 const chunkReloadKey = "konnektora:chunk-reload";
 const chunkLoadErrorPattern =
