@@ -1,7 +1,7 @@
 import { Type } from "class-transformer";
 import { ArrayMinSize, IsArray, IsDateString, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
 
-export class PurchaseTicketsDto { @Type(() => Number) @IsInt() @Min(1) @Max(20) quantity!: number; }
+export class PurchaseTicketsDto { @Type(() => Number) @IsInt() @Min(1) @Max(20) quantity!: number; @IsOptional() @IsString() @MaxLength(60) couponCode?: string; }
 export class TransferTicketsDto {
   @IsArray() @ArrayMinSize(1) @IsUUID("4", { each: true }) ticketIds!: string[];
   @IsOptional() @IsString() @MaxLength(160) username?: string;

@@ -10584,11 +10584,12 @@ export function listEventTicketTypes(
 export function purchaseEventTickets(
   ticketTypeId: string,
   quantity: number,
+  couponCode?: string,
 ): Promise<unknown> {
   return requestJson(`/ticket-types/${ticketTypeId}/purchase`, z.any(), {
     auth: "user",
     method: "POST",
-    body: JSON.stringify({ quantity }),
+    body: JSON.stringify(couponCode ? { quantity, couponCode } : { quantity }),
   });
 }
 export function listOwnedTickets(): Promise<OwnedTicketOrder[]> {
@@ -11375,4 +11376,72 @@ export function uploadTagCommentMediaWithProgress(commentId: string, file: File,
   const form = new FormData();
   form.set("file", normalizeMediaFile(file));
   return uploadFormWithProgress(`/tags/comments/${commentId}/media`, form, z.unknown(), onProgress);
+}
+
+// 28/11 #41: promosyon & indirim kuponları.
+export type CouponDiscountType = "percent" | "fixed" | "free_ticket";
+export type EventCouponInput = {
+  id?: string;
+  name: string;
+  code: string;
+  description?: string;
+  status: "active" | "inactive";
+  discountType: CouponDiscountType;
+  discountPercent?: number;
+  discountAmount?: number;
+  currency?: string;
+  totalUsageLimit?: number;
+  perUserTicketLimit?: number;
+  minPurchaseAmount?: number;
+  minTicketCount?: number;
+  validFrom?: string;
+  validUntil?: string;
+};
+const eventCouponSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  code: z.string(),
+  description: z.string().nullable().optional(),
+  status: z.enum(["active", "inactive"]),
+  discountType: z.enum(["percent", "fixed", "free_ticket"]),
+  discountPercent: z.number().nullable().optional(),
+  discountAmount: z.number().nullable().optional(),
+  currency: z.string().nullable().optional(),
+  totalUsageLimit: z.number().nullable().optional(),
+  perUserTicketLimit: z.number().nullable().optional(),
+  minPurchaseAmount: z.number().nullable().optional(),
+  minTicketCount: z.number().nullable().optional(),
+  validFrom: z.string().nullable().optional(),
+  validUntil: z.string().nullable().optional(),
+  usageCount: z.number(),
+  orders: z.number(),
+  ticketsSold: z.number(),
+  discountTotal: z.number(),
+  revenue: z.number(),
+});
+export type EventCoupon = z.infer<typeof eventCouponSchema>;
+const eventCouponListSchema = z.object({
+  coupons: z.array(eventCouponSchema),
+  summary: z.object({
+    orders: z.number(),
+    ticketsSold: z.number(),
+    subtotal: z.number(),
+    discountTotal: z.number(),
+    discountPercent: z.number(),
+    revenue: z.number(),
+    currency: z.string().nullable(),
+    currencies: z.array(z.string()),
+  }),
+});
+export type EventCouponList = z.infer<typeof eventCouponListSchema>;
+export function listEventCoupons(eventId: string): Promise<EventCouponList> {
+  return requestJson(`/events/${eventId}/coupons`, eventCouponListSchema, { auth: "user" });
+}
+export function syncEventCoupons(eventId: string, coupons: EventCouponInput[]): Promise<EventCouponList> {
+  return requestJson(`/events/${eventId}/coupons`, eventCouponListSchema, { auth: "user", method: "PUT", body: JSON.stringify({ coupons }) });
+}
+const couponQuoteSchema = z.object({ couponId: z.string(), code: z.string(), name: z.string(), discountType: z.string(), subtotal: z.number(), discount: z.number(), total: z.number(), currency: z.string() });
+export type CouponQuote = z.infer<typeof couponQuoteSchema>;
+export function quoteTicketCoupon(ticketTypeId: string, code: string, quantity: number): Promise<CouponQuote> {
+  return requestJson(`/ticket-types/${ticketTypeId}/coupon-quote`, couponQuoteSchema, { auth: "user", method: "POST", body: JSON.stringify({ code, quantity }) });
 }

@@ -56,6 +56,8 @@ import {
 import { useLanguage } from "../lib/i18n";
 import { useInviteLinkRef } from "../lib/useInviteLinkRef";
 import { eventInstagramCaption, eventPostInstagramCaption } from "../lib/shareCaptions";
+// 28/11 #41: checkout kupon kodu alanı.
+import { TicketCouponField } from "../components/TicketCouponField";
 
 export function EventDetailPage() {
   const { language } = useLanguage();
@@ -78,6 +80,7 @@ export function EventDetailPage() {
   const [ticketQuantities, setTicketQuantities] = useState<
     Record<string, number>
   >({});
+  const [ticketCouponCode, setTicketCouponCode] = useState<string | undefined>();
   const { data: event, error: eventError, isError: eventIsError, isLoading, refetch: refetchEvent } = useQuery({
     queryKey: ["event", slug],
     queryFn: () => getEvent(slug),
@@ -122,7 +125,7 @@ export function EventDetailPage() {
   });
   const ticketPurchase = useMutation({
     mutationFn: ({ id, quantity }: { id: string; quantity: number }) =>
-      purchaseEventTickets(id, quantity),
+      purchaseEventTickets(id, quantity, ticketTypesQuery.data?.find((item) => item.id === id)?.salesPlatform === "konnektora" ? ticketCouponCode : undefined),
     onSuccess: (_result, variables) => {
       setTicketPickerOpen(false);
       void ticketTypesQuery.refetch();
@@ -409,6 +412,7 @@ export function EventDetailPage() {
                 );
               })}
             </div>
+            {ticketTypesQuery.data?.some((type) => type.salesPlatform === "konnektora") ? <TicketCouponField onChange={setTicketCouponCode} tickets={ticketTypesQuery.data.filter((type) => type.salesPlatform === "konnektora").map((type) => ({ id: type.id, quantity: ticketQuantities[type.id] ?? 0 }))}/> : null}
             {ticketPurchase.isError ? (
               <p className="form-error">{getServiceErrorMessage(ticketPurchase.error, language === "tr" ? "Bilet satın alınamadı. Stok ve satış zamanını kontrol et." : "The ticket could not be purchased. Check availability and sale times.")}</p>
             ) : null}
