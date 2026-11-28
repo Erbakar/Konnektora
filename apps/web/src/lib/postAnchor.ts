@@ -19,8 +19,10 @@ export function postAnchorHref(href: string, postId: string) {
 export function usePostAnchorScroll(ready: boolean) {
   const location = useLocation();
   useEffect(() => {
-    if (!ready || !location.hash.startsWith(`#${POST_ANCHOR_PREFIX}`)) return;
-    let id = location.hash.slice(1);
+    // `#post-<id>` ya da (bildirim bağlantılarındaki) `?post=<id>` biçimi desteklenir.
+    const queryPost = new URLSearchParams(location.search).get("post");
+    if (!ready || (!location.hash.startsWith(`#${POST_ANCHOR_PREFIX}`) && !queryPost)) return;
+    let id = location.hash.startsWith(`#${POST_ANCHOR_PREFIX}`) ? location.hash.slice(1) : postAnchorId(queryPost ?? "");
     try { id = decodeURIComponent(id); } catch { /* ham değer kullanılır */ }
     let cancelled = false;
     let attempts = 0;
@@ -44,5 +46,5 @@ export function usePostAnchorScroll(ready: boolean) {
       window.cancelAnimationFrame(frame);
       timers.forEach((timer) => window.clearTimeout(timer));
     };
-  }, [ready, location.hash, location.pathname]);
+  }, [ready, location.hash, location.pathname, location.search]);
 }
