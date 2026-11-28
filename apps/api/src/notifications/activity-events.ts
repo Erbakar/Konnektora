@@ -3,7 +3,7 @@ import { createHash } from "crypto";
 import { PrismaService } from "../prisma/prisma.service";
 import { publicName } from "../common/public-name";
 import { audienceAllows, audienceForViewer } from "../common/privacy-context";
-export type ActivityContext = { actorId?: string; groupKey?: string; postId?: string; targetUrl?: string; targetLabel?: string; ticketCount?: number; hiddenDiscovery?: boolean; admin?: boolean; mediaUrl?: string; decision?: string; oldValue?: string; newValue?: string };
+export type ActivityContext = { actorId?: string; groupKey?: string; postId?: string; targetUrl?: string; targetLabel?: string; ticketCount?: number; hiddenDiscovery?: boolean; admin?: boolean; /** 28/11 #55: Konnektora logosuyla gösterilen sistem bildirimi (hedef bağlantısı korunur). */ systemNotice?: boolean; mediaUrl?: string; decision?: string; oldValue?: string; newValue?: string };
 type DB = Pick<PrismaService,"notification"|"user"|"userBlock"|"userFollow"|"contentComment"|"contentNotificationSubscription"|"tag"|"event"|"place"|"eventParticipant"|"placeMember"|"contactInvite"|"eventInvitation"|"placeInvitation"|"ownedEventTicket"|"ticketTransfer">;
 export async function recordActivity(db: Pick<DB,"notification">, input: {userId:string;type:string;title:string;body:string;targetType?:string;targetId?:string;key:string;context?:ActivityContext;createdAt?:Date}) {
  const {key,...data}=input;

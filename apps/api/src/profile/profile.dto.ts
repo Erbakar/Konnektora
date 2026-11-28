@@ -59,6 +59,14 @@ export class UpdateProfileDto {
   @MaxLength(500)
   website?: string;
 
+  /** 28/11 #54: 1–4 web sitesi. Gönderilirse "website" yerine geçer; ilk adres "website" olarak saklanır. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @IsUrl({ require_protocol: true }, { each: true })
+  @MaxLength(500, { each: true })
+  websites?: string[];
+
   @IsOptional()
   @IsString()
   @MaxLength(160)

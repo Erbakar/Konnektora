@@ -38,6 +38,12 @@ export class SocialController {
     return this.socialService.listFollowing(user.id);
   }
 
+  /** 28/11 #61: "Doğum günü" sekmesi; ?date=YYYY-MM-DD ziyaretçinin yerel bugünü. */
+  @Get("birthdays")
+  birthdays(@CurrentUser() user: User, @Query("date") date?: string) {
+    return this.socialService.birthdays(user.id, date);
+  }
+
   @Get("new-members")
   newMembers(@CurrentUser() user: User) {
     return this.socialService.newMembers(user.id);

@@ -57,6 +57,7 @@ import { placeInstagramCaption, placePostInstagramCaption } from "../lib/shareCa
 import { localizeCityName, localizeCountryName, placeLocationLabel } from "../lib/formats";
 import { placeInviteOnlyAccess } from "../lib/inviteOnlyAccess";
 import { defaultEventTab } from "../lib/defaultEventTab";
+import { entityDocumentTitle, useDocumentTitle } from "../lib/useDocumentTitle";
 
 export function PlaceDetailPage({ editPage = false }: { editPage?: boolean }) {
   const { language } = useLanguage();
@@ -83,6 +84,8 @@ export function PlaceDetailPage({ editPage = false }: { editPage?: boolean }) {
     retry: false,
   });
   const place = placeQuery.data;
+  // 28/11 #49: mekân detayında "%Mekân adı% | Konnektora".
+  useDocumentTitle(entityDocumentTitle(place?.name));
   useInviteLinkRef("place", place?.id, slug);
   const tagsQuery = useQuery({ queryKey: ["tags"], queryFn: () => listTags(), enabled: editOpen });
   // 26/11 #108: düzenlemede seçili mekân türündeki mekânların en çok kullanılan ilk 10 etiketi önerilir.

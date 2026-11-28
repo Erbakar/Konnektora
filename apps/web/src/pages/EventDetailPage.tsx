@@ -55,6 +55,7 @@ import {
 } from "../lib/api";
 import { useLanguage } from "../lib/i18n";
 import { useInviteLinkRef } from "../lib/useInviteLinkRef";
+import { entityDocumentTitle, useDocumentTitle } from "../lib/useDocumentTitle";
 import { eventInstagramCaption, eventPostInstagramCaption } from "../lib/shareCaptions";
 
 export function EventDetailPage() {
@@ -85,6 +86,8 @@ export function EventDetailPage() {
     retry: false,
   });
   useInviteLinkRef("event", event?.id, slug);
+  // 28/11 #49: etkinlik detayında "%Etkinlik adı% | Konnektora".
+  useDocumentTitle(entityDocumentTitle(event?.title));
   const canManage = Boolean(event && user && (event.createdById === user.id || ["accepted", "attended", "not_attending"].includes(event.viewerParticipation?.status ?? "") && ["organizer", "manager"].includes(event.viewerParticipation!.role) || ["admin", "super_admin", "curator"].includes(user.role)));
   const ticketTypesQuery = useQuery({
     queryKey: ["event-ticket-types", event?.id],

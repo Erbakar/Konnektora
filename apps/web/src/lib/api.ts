@@ -292,6 +292,7 @@ export type ProfileUpdateInput = {
   gender?: "male" | "female";
   birthDate?: string;
   website?: string;
+  websites?: string[];
   companyName?: string;
   tradeName?: string;
   companyType?: string;
@@ -6797,7 +6798,7 @@ function createMockProfileVerification(
     userId: session.id,
     referenceMediaId: listMockProfileMedia()[0]?.id ?? createId(),
     selfieUrl: "private-demo-selfie.jpg",
-    challenge: String(options.body.get("challenge") || "blink"),
+    challenge: String(options.body.get("challenges") || options.body.get("challenge") || "blink"),
     status: "approved",
     provider: "development_simulator",
     faceMatchScore: 0.98,
@@ -8339,6 +8340,19 @@ export function submitProfileVerification(
   const body = new FormData();
   body.append("selfie", selfie, "verification.jpg");
   body.append("challenge", challenge);
+  return requestJson("/profile/verification", profileVerificationStatusSchema, {
+    auth: "user",
+    method: "POST",
+    body,
+  });
+}
+/** 28/11 #22: sıralı hareket görevlerinin kareleri tek istekte gönderilir; karar anında döner. */
+export function submitProfileVerificationSequence(
+  frames: Array<{ challenge: "blink" | "smile" | "turn_left" | "turn_right"; blob: Blob }>,
+): Promise<ProfileVerificationStatus> {
+  const body = new FormData();
+  frames.forEach((frame, index) => body.append("frames", frame.blob, `verification-${index + 1}.jpg`));
+  body.append("challenges", frames.map((frame) => frame.challenge).join(","));
   return requestJson("/profile/verification", profileVerificationStatusSchema, {
     auth: "user",
     method: "POST",
@@ -11375,4 +11389,23 @@ export function uploadTagCommentMediaWithProgress(commentId: string, file: File,
   const form = new FormData();
   form.set("file", normalizeMediaFile(file));
   return uploadFormWithProgress(`/tags/comments/${commentId}/media`, form, z.unknown(), onProgress);
+}
+
+/** 28/11 #61: "Doğum günü" sekmesi — ziyaretçinin yerel bugünü ve (bugün kimse yoksa) yarını. */
+export const memberBirthdaysSchema = z.object({
+  today: z.string(),
+  tomorrow: z.string(),
+  todayMembers: memberCardsSchema,
+  tomorrowMembers: memberCardsSchema,
+});
+export type MemberBirthdays = z.infer<typeof memberBirthdaysSchema>;
+export function listBirthdayMembers(date: string): Promise<MemberBirthdays> {
+  if (isMockApiMode) return Promise.resolve({ today: date, tomorrow: date, todayMembers: [], tomorrowMembers: [] });
+  return requestJson(`/social/birthdays?date=${encodeURIComponent(date)}`, memberBirthdaysSchema, { auth: "user" });
+}
+
+/** 28/11 #55: tarayıcıda yüklenemeyen YouTube / SoundCloud gömmesini bildirir (sunucu oEmbed ile doğrular). */
+export function reportBrokenEmbed(input: { commentId: string; url: string }) {
+  if (isMockApiMode) return Promise.resolve({ ok: true });
+  return requestJson("/automations/embed-reports", z.object({ ok: z.boolean() }).passthrough(), { auth: "user", method: "POST", body: JSON.stringify(input) });
 }

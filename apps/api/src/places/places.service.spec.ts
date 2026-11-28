@@ -28,6 +28,7 @@ describe("PlacesService", () => {
     findUnique: jest.fn(),
     create: jest.fn(),
     delete: jest.fn(),
+    deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
   };
   const user = { findFirst: jest.fn(), create: jest.fn() };
   const userBlock = { findMany: jest.fn(), findUnique: jest.fn() };
@@ -282,6 +283,70 @@ describe("PlacesService", () => {
 
     await expect(service.follow("place-1", "user-1")).resolves.toEqual({ following: true });
     expect(placeFollow.create).toHaveBeenCalledTimes(1);
+  });
+
+  describe("28/11 #48: stale place follows", () => {
+    const listed = (membership: Record<string, unknown> | null) => ({
+      id: "place-1", name: "Mini Müzikhol", slug: "mini-muzikhol-354519", status: "active", visibility: "open", followerCount: 3, inviteCount: 0, tags: [],
+      followers: [{ userId: actor.id }],
+      members: membership ? [{ userId: actor.id, role: "member", user: { followers: [] }, ...membership }] : [],
+      _count: { members: 1, events: 0 },
+    });
+
+    it("does not report a banned or invitation-declined viewer as following even if a follow row is left over", async () => {
+      for (const [membership, expected] of [
+        [{ status: "banned", checkInDecisionAt: null }, false],
+        [{ status: "declined", checkInDecisionAt: null }, false],
+        [{ status: "declined", checkInDecisionAt: new Date() }, true],
+        [{ status: "accepted", checkInDecisionAt: null }, true],
+        [null, true],
+      ] as const) {
+        place.findMany.mockResolvedValueOnce([listed(membership)]);
+        place.count.mockResolvedValueOnce(1);
+        const result = await service.list({ page: 1, pageSize: 12 } as never, actor.id);
+        expect(result.items[0]?.isFollowing).toBe(expected);
+      }
+    });
+
+    it("removes the follow row when a member is banned", async () => {
+      place.findUnique.mockResolvedValue({ id: "place-1", createdById: actor.id, members: [] });
+      placeMember.findUnique.mockResolvedValue({ placeId: "place-1", userId: "member-1", role: "member", status: "accepted" });
+      placeMember.update.mockResolvedValue({ userId: "member-1", status: "banned" });
+      placeFollow.deleteMany.mockResolvedValue({ count: 1 });
+      await service.updateMember("place-1", "member-1", { status: PlaceMemberStatus.banned }, actor);
+      expect(placeFollow.deleteMany).toHaveBeenCalledWith({ where: { placeId: "place-1", userId: "member-1" } });
+      expect(place.updateMany).toHaveBeenCalledWith({ where: { id: "place-1", followerCount: { gt: 0 } }, data: { followerCount: { decrement: 1 } } });
+    });
+
+    it("removes a leftover follow row when an invitation is declined", async () => {
+      placeMember.findUnique.mockResolvedValue({ placeId: "place-1", userId: "user-1", status: PlaceMemberStatus.invited });
+      placeMember.update.mockResolvedValue({ status: PlaceMemberStatus.declined });
+      placeFollow.deleteMany.mockResolvedValue({ count: 0 });
+      await service.respondToInvite("place-1", PlaceMemberStatus.declined, "user-1");
+      expect(placeFollow.deleteMany).toHaveBeenCalledWith({ where: { placeId: "place-1", userId: "user-1" } });
+      expect(place.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("does not let a banned member follow again", async () => {
+      place.findFirst.mockResolvedValue({ id: "place-1", visibility: "open", createdById: "owner-1" });
+      placeFollow.findUnique.mockResolvedValue({ placeId: "place-1", userId: "user-1" });
+      placeMember.findUnique.mockResolvedValue({ status: "banned", role: "member" });
+      await expect(service.follow("place-1", "user-1")).rejects.toBeInstanceOf(ForbiddenException);
+      expect(placeFollow.create).not.toHaveBeenCalled();
+    });
+
+    it("re-opens a declined invitation membership when the user follows an open place", async () => {
+      place.findFirst.mockResolvedValue({ id: "place-1", visibility: "open", createdById: "owner-1" });
+      placeFollow.findUnique.mockResolvedValue(null);
+      placeFollow.deleteMany.mockResolvedValue({ count: 0 });
+      placeMember.findUnique.mockResolvedValueOnce({ status: "declined", role: "member", checkInDecisionAt: null }).mockResolvedValueOnce({ status: "accepted", role: "member" });
+      placeMember.update.mockResolvedValue({});
+      placeFollow.create.mockResolvedValue({});
+      place.update.mockResolvedValue({});
+      await expect(service.follow("place-1", "user-1")).resolves.toEqual({ following: true });
+      expect(placeMember.update).toHaveBeenCalledWith({ where: { placeId_userId: { placeId: "place-1", userId: "user-1" } }, data: { status: PlaceMemberStatus.accepted } });
+      expect(placeFollow.create).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("shows invite-only place details to users who were not invited (26/11 #103)", async () => {

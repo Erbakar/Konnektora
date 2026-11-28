@@ -192,3 +192,12 @@ export function placeLocationLabel(place: { address?: string | null; city?: stri
   ];
   return parts.map((part) => part?.trim()).filter(Boolean).join(", ");
 }
+
+/**
+ * 28/11 #53: profilde gösterilecek kısa web adresi. "https://www." / "http://www." tamamen,
+ * başka bir alt alan adı varsa yalnız "https://" / "http://" gizlenir; sondaki "/" atılır.
+ * Bağlantının href'i değişmez.
+ */
+export function displayWebsite(url: string) {
+  return url.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+}

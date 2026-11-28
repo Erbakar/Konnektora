@@ -5,6 +5,7 @@ import { type FormEvent, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { listPublicFaqs, listReportRules } from "../lib/api";
 import { useLanguage } from "../lib/i18n";
+import { helpDocumentTitle, useDocumentTitle } from "../lib/useDocumentTitle";
 
 function normalize(value: string) {
   return value.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/\p{Diacritic}/gu, "");
@@ -68,6 +69,8 @@ export function HelpCenterPage() {
   const categoryFaqs = categorySlug
     ? faqs.filter((faq) => faq.category?.slug === categorySlug).sort((a, b) => a.title.localeCompare(b.title, "tr"))
     : [];
+  // 28/11 #49: SSS konusu "Yardım - %Konu% | Konnektora", SSS maddesi "Yardım - %Soru% | Konnektora".
+  useDocumentTitle(faqId ? helpDocumentTitle(selectedFaq?.title, language) : categorySlug ? helpDocumentTitle(categories.find((item) => item.slug === categorySlug)?.name, language) : null);
   const results = query
     ? faqs
         .map((faq) => {

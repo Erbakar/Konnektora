@@ -6,6 +6,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CreateProfileTagSuggestionDto, CreateUserBlockDto, NotificationPreferenceDto, TagAffinityInputDto, UpgradeCorporateAccountDto, UpdateNotificationPreferencesDto, UpdatePrivacySettingsDto, UpdateProfileDto } from "./profile.dto";
 import { NotificationsService } from "../notifications/notifications.service";
 import { AuthService } from "../auth/auth.service";
+import { normalizeWebsites, withWebsites } from "../common/profile-websites";
 
 const notificationTopics: NotificationPreferenceDto["topic"][] = [
   "tag_request", "private_message", "mention", "comment", "password_changed", "email_changed", "phone_changed",
@@ -29,6 +30,7 @@ const profileSelect = {
   gender: true,
   birthDate: true,
   website: true,
+  extraWebsites: true,
   companyName: true,
   tradeName: true,
   companyType: true,
@@ -61,7 +63,7 @@ export class ProfileService {
       throw new NotFoundException("Kullanıcı bulunamadı.");
     }
 
-    return profile;
+    return withWebsites(profile);
   }
 
   async updateProfile(userId: string, input: UpdateProfileDto) {
@@ -116,7 +118,9 @@ export class ProfileService {
         address: this.optionalText(input.address, current.address),
         gender: input.gender ?? null,
         birthDate,
-        website: this.optionalText(input.website, current.website),
+        ...(input.websites !== undefined
+          ? (() => { const list = normalizeWebsites(input.websites); return { website: list[0] ?? null, extraWebsites: list.slice(1) }; })()
+          : { website: this.optionalText(input.website, current.website) }),
         companyName,
         tradeName,
         companyType: this.optionalText(input.companyType, current.companyType),
@@ -132,7 +136,7 @@ export class ProfileService {
         name: updated.name,
       });
     }
-    return updated;
+    return updated && withWebsites(updated);
   }
 
   async upgradeCorporateAccount(userId: string, input: UpgradeCorporateAccountDto) {

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from "@nestjs/common";
+import { BadRequestException, HttpException, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ProfileVerificationService } from "./profile-verification.service";
 
@@ -11,6 +11,7 @@ describe("ProfileVerificationService", () => {
     findMany: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    count: jest.fn().mockResolvedValue(0),
   };
   const prisma = {
     user,
@@ -77,15 +78,51 @@ describe("ProfileVerificationService", () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it("prevents duplicate pending submissions", async () => {
-    user.findUnique.mockResolvedValue({
-      accountType: "individual",
-      profileVerifiedAt: null,
+  describe("28/11 #22: fully automatic sequential liveness tasks", () => {
+    const eligible = () => {
+      user.findUnique.mockResolvedValue({ accountType: "individual", profileVerifiedAt: null });
+      mediaFile.findFirst.mockResolvedValue({ id: "media-1", url: "/uploads/profile.jpg" });
+      profileVerification.create.mockImplementation(({ data }) => Promise.resolve({ id: "verification-1", ...data }));
+      user.update.mockResolvedValue({});
+    };
+    const withConfig = (values: Record<string, string>) => new ProfileVerificationService(prisma as never, { get: (key: string) => values[key] } as unknown as ConfigService);
+    const frames = [new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])];
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it("sends every task frame to the provider and decides immediately without a manual review state", async () => {
+      eligible();
+      const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue({ ok: true, json: async () => ({ faceMatchScore: 0.95, livenessScore: 0.93, challengesPassed: [true, true, true] }) } as Response);
+      const result = await withConfig({ NODE_ENV: "production", FACE_VERIFICATION_URL: "https://provider.test/verify" }).submit("user-1", "a.jpg", "turn_left,smile,blink", undefined, frames);
+      const payload = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
+      expect(payload.challenges).toEqual(["turn_left", "smile", "blink"]);
+      expect(payload.frames.map((frame: { challenge: string }) => frame.challenge)).toEqual(["turn_left", "smile", "blink"]);
+      expect(result.verified).toBe(true);
+      expect(profileVerification.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "approved", challenge: "turn_left,smile,blink", reviewedAt: expect.any(Date) }) }));
     });
-    profileVerification.findFirst.mockResolvedValue({ id: "pending-1" });
-    await expect(
-      service.submit("user-1", "selfie.jpg", "turn_left"),
-    ).rejects.toBeInstanceOf(ConflictException);
+
+    it("rejects (never pends) when a task was not performed, so the user can retry right away", async () => {
+      eligible();
+      jest.spyOn(global, "fetch").mockResolvedValue({ ok: true, json: async () => ({ faceMatchScore: 0.95, livenessScore: 0.8, challengesPassed: [true, false] }) } as Response);
+      const result = await withConfig({ NODE_ENV: "production", FACE_VERIFICATION_URL: "https://provider.test/verify" }).submit("user-1", "a.jpg", "turn_right,blink", undefined, frames.slice(0, 2));
+      expect(result.request.status).toBe("rejected");
+      expect(user.update).not.toHaveBeenCalled();
+    });
+
+    it("does not create a pending request when the provider is missing in production or unreachable", async () => {
+      eligible();
+      await expect(withConfig({ NODE_ENV: "production" }).submit("user-1", "a.jpg", "smile", frames[0])).rejects.toBeInstanceOf(ServiceUnavailableException);
+      jest.spyOn(global, "fetch").mockResolvedValue({ ok: false, status: 502 } as Response);
+      await expect(withConfig({ NODE_ENV: "production", FACE_VERIFICATION_URL: "https://provider.test/verify" }).submit("user-1", "a.jpg", "smile", frames[0])).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(profileVerification.create).not.toHaveBeenCalled();
+    });
+
+    it("limits automatic attempts per day and validates the task list", async () => {
+      eligible();
+      profileVerification.count.mockResolvedValueOnce(5);
+      await expect(service.submit("user-1", "a.jpg", "smile", frames[0])).rejects.toBeInstanceOf(HttpException);
+      await expect(service.submit("user-1", "a.jpg", "smile,smile")).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.submit("user-1", "a.jpg", "smile,blink", undefined, frames)).rejects.toBeInstanceOf(BadRequestException);
+    });
   });
 
   it("updates the public verification timestamp when an admin reviews", async () => {

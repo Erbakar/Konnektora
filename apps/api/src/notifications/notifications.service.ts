@@ -4,6 +4,7 @@ import { MailService } from "../mail/mail.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { RegisterPushSubscriptionDto } from "./notifications.dto";
 import { PushService } from "./push.service";
+import { dropPlaceFollow } from "../common/place-follow";
 
 type NotificationInput = {
   userId: string;
@@ -93,6 +94,8 @@ export class NotificationsService {
       } else {
         const changed=await tx.placeMember.updateMany({where:{placeId:targetId,userId,status:"invited",place:{status:"active"}},data:{status:action==="accept"?"accepted":"declined"}});
         if(changed.count!==1)throw new BadRequestException("Davet zaten yanıtlanmış veya mekân kapalı.");
+        // 28/11 #48: daveti reddeden kullanıcıda kalmış takip satırı silinir.
+        if(action==="decline")await dropPlaceFollow(tx,targetId,userId);
       }
       await tx.notification.update({where:{id},data:{readAt:new Date()}});
     },{isolationLevel:"Serializable"}).catch((error:unknown)=>{

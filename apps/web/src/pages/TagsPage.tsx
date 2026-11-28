@@ -66,6 +66,7 @@ import { ThinkingIcon } from "../components/ThinkingIcon";
 import { useLanguage } from "../lib/i18n";
 import { tagInstagramCaption, tagPostInstagramCaption } from "../lib/shareCaptions";
 import { useGuestListEntitlement } from "../lib/useGuestListEntitlement";
+import { entityDocumentTitle, useDocumentTitle } from "../lib/useDocumentTitle";
 
 export function TagsPage() {
   const { language } = useLanguage();
@@ -118,6 +119,8 @@ export function TagsPage() {
     },
   });
   const tag = tags.data?.find((item) => item.slug === slug);
+  // 28/11 #49: etiket detayında "%Etiket adı% | Konnektora".
+  useDocumentTitle(slug ? entityDocumentTitle(tag?.name) : null);
   const affinities = useQuery({
     queryKey: ["profile-affinities", user?.id],
     queryFn: getProfileAffinities,
@@ -582,7 +585,7 @@ export function TagsPage() {
               <p className="post-copy">
                 <RichText hideEmbeddableUrls text={comment.body} />
               </p>
-              <EmbeddedMedia text={comment.body}/>
+              <EmbeddedMedia report={{ commentId: comment.id }} text={comment.body}/>
               {comment.media?.length ? <MediaAlbum items={comment.media} owner={{ contentType: "tag_comment", contentId: comment.id, ownerId: comment.author?.id, queryKeys: [["tag-comments"]] }}/> : null}
               <footer>
                 <button

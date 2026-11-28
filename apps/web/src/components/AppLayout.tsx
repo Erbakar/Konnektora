@@ -11,6 +11,8 @@ import { HeaderSearch } from "./HeaderSearch";
 import { DialogAccessibilityManager } from "./DialogAccessibilityManager";
 import { CheckInDecisionDialog } from "./CheckInDecisionDialog";
 import { DevicePushPrompt } from "./DevicePushPrompt";
+import { userProfilePath } from "./UserIdentityLink";
+import { useDocumentTitleManager } from "../lib/useDocumentTitle";
 
 const onboardingAccessiblePaths = new Set([
   "/onboarding", "/verify-email", "/privacy", "/terms", "/cookies", "/about",
@@ -70,6 +72,8 @@ export function AppLayout() {
   const unreadNotifications = notificationsQuery.data?.filter((item) => !item.readAt).length ?? 0;
   // 17/10 #1: /admin altında son kullanıcı başlığı yerine sayfanın kendi Backoffice başlığı gösterilir.
   const backoffice = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
+  // 28/11 #49: merkezi sayfa başlığı; okunmamış bildirim + mesaj toplamı "(N) " öneki olarak eklenir.
+  useDocumentTitleManager(location.pathname, location.search, language, user ? unreadNotifications + (conversationsQuery.data?.totalUnread ?? 0) : 0);
 
   useEffect(() => {
     if (!user) return;
@@ -175,13 +179,14 @@ export function AppLayout() {
           <HeaderSearch language={language}/>
           {user ? <>
           <NavLink to="/feed"><Home size={18} /> {t("feed")}</NavLink>
-          <NavLink to="/events">
-            <CalendarDays size={18} />
-            {t("events")}
-          </NavLink>
+          {/* 28/11 #26: "Etiketler" (eski adıyla İlgi alanları) Etkinlikler'den önce. */}
           <NavLink to="/tags">
             <Tag size={18} />
             {t("tags")}
+          </NavLink>
+          <NavLink to="/events">
+            <CalendarDays size={18} />
+            {t("events")}
           </NavLink>
           <NavLink to="/places">
             <MapPin size={18} />
@@ -212,7 +217,7 @@ export function AppLayout() {
           {/* 23/11 #50: giriş yapmamış kullanıcılara "İşletmeler için" (masaüstünde Giriş yap'ın solunda, tablette menü ile Ara arasında) */}
           {!user ? <NavLink className="corp-business-link" to="/business">{language === "tr" ? "İşletmeler için" : "For business"}</NavLink> : null}
           {user ? <>
-            <div className="corp-user-links"><div className="corp-profile-cluster"><NavLink className="corp-user-identity" to={`/users/id/${user.id}`}>{user.avatarUrl ? <img alt="" src={resolveMediaUrl(user.avatarUrl)}/> : <span className="corp-user-avatar">{user.name.slice(0, 1).toUpperCase()}</span>}<span>@{user.username ?? user.name}</span></NavLink><details ref={profileMenuRef} className="corp-profile-menu"><summary aria-label={language === "tr" ? "Profil menüsünü aç" : "Open profile menu"}><ChevronDown size={15}/>{unreadNotifications ? <b className="notification-count">{unreadNotifications}</b> : null}</summary><div><NavLink to={`/users/id/${user.id}`}><UserRound size={17}/>{t("profile")}</NavLink><NavLink to="/notifications"><Bell size={17}/>{t("notifications")}{unreadNotifications ? <b className="notification-count">{unreadNotifications}</b> : null}</NavLink><NavLink to="/identity"><QrCode size={17}/>{t("memberId")}</NavLink><NavLink to="/tickets"><Ticket size={17}/>{t("myTickets")}</NavLink><NavLink to="/contacts"><Users size={17}/>{t("findFriends")}</NavLink><NavLink to="/settings"><Settings size={17}/>{t("settingsCenter")}</NavLink><section className="profile-language"><span>{t("language")}</span><button className={language === "tr" ? "active" : ""} onClick={() => setLanguage("tr")} type="button">TR</button><button className={language === "en" ? "active" : ""} onClick={() => setLanguage("en")} type="button">EN</button></section><button onClick={() => { clearUserSession(); window.location.assign("/"); }} type="button"><LogOut size={17}/>{t("logOut")}</button></div></details></div></div>
+            <div className="corp-user-links"><div className="corp-profile-cluster"><NavLink className="corp-user-identity" to={userProfilePath(user)}>{user.avatarUrl ? <img alt="" src={resolveMediaUrl(user.avatarUrl)}/> : <span className="corp-user-avatar">{user.name.slice(0, 1).toUpperCase()}</span>}<span>@{user.username ?? user.name}</span></NavLink><details ref={profileMenuRef} className="corp-profile-menu"><summary aria-label={language === "tr" ? "Profil menüsünü aç" : "Open profile menu"}><ChevronDown size={15}/>{unreadNotifications ? <b className="notification-count">{unreadNotifications}</b> : null}</summary><div><NavLink to={userProfilePath(user)}><UserRound size={17}/>{t("profile")}</NavLink><NavLink to="/notifications"><Bell size={17}/>{t("notifications")}{unreadNotifications ? <b className="notification-count">{unreadNotifications}</b> : null}</NavLink><NavLink to="/identity"><QrCode size={17}/>{t("memberId")}</NavLink><NavLink to="/tickets"><Ticket size={17}/>{t("myTickets")}</NavLink><NavLink to="/contacts"><Users size={17}/>{t("findFriends")}</NavLink><NavLink to="/settings"><Settings size={17}/>{t("settingsCenter")}</NavLink><section className="profile-language"><span>{t("language")}</span><button className={language === "tr" ? "active" : ""} onClick={() => setLanguage("tr")} type="button">TR</button><button className={language === "en" ? "active" : ""} onClick={() => setLanguage("en")} type="button">EN</button></section><button onClick={() => { clearUserSession(); window.location.assign("/"); }} type="button"><LogOut size={17}/>{t("logOut")}</button></div></details></div></div>
           </> : <>
             <a className="corp-topbar-link" href={publicSiteHref("/login")}>{t("login")}</a>
             <a className="corp-topbar-cta" href={publicSiteHref("/onboarding")}>{t("signUp")}</a>
@@ -245,8 +250,8 @@ export function AppLayout() {
         />
         <nav className="corp-mobile-menu-panel" aria-label={t("mobileNavigation")}>
           {user ? <>
-            <div className="mobile-menu-profile-block"><NavLink className="mobile-menu-profile" to={`/users/id/${user.id}`} onClick={() => setMenuOpen(false)}>{user.avatarUrl ? <img alt="" src={resolveMediaUrl(user.avatarUrl)}/> : <span>{user.name.slice(0, 1).toUpperCase()}</span>}<div><strong>@{user.username ?? user.name}</strong></div></NavLink><button className="mobile-menu-logout" onClick={() => { clearUserSession(); window.location.assign("/"); }} type="button"><LogOut size={18} /> {t("logOut")}</button></div>
-            <NavLink to={`/users/id/${user.id}`} onClick={() => setMenuOpen(false)}><UserRound size={18}/>{t("profile")}</NavLink>
+            <div className="mobile-menu-profile-block"><NavLink className="mobile-menu-profile" to={userProfilePath(user)} onClick={() => setMenuOpen(false)}>{user.avatarUrl ? <img alt="" src={resolveMediaUrl(user.avatarUrl)}/> : <span>{user.name.slice(0, 1).toUpperCase()}</span>}<div><strong>@{user.username ?? user.name}</strong></div></NavLink><button className="mobile-menu-logout" onClick={() => { clearUserSession(); window.location.assign("/"); }} type="button"><LogOut size={18} /> {t("logOut")}</button></div>
+            <NavLink to={userProfilePath(user)} onClick={() => setMenuOpen(false)}><UserRound size={18}/>{t("profile")}</NavLink>
             <NavLink to="/notifications" onClick={() => setMenuOpen(false)}><Bell size={18}/>{t("notifications")}{unreadNotifications ? <b className="notification-count">{unreadNotifications}</b> : null}</NavLink>
             <NavLink to="/search" onClick={() => setMenuOpen(false)}><Search size={18}/>{t("search")}</NavLink>
             <NavLink to="/identity" onClick={() => setMenuOpen(false)}><QrCode size={18}/>{t("memberId")}</NavLink>

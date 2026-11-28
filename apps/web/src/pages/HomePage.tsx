@@ -19,6 +19,7 @@ import { HomeEventTile } from "../components/HomeEventTile";
 import { PlaceCard } from "../components/PlaceCard";
 import { DiscoveryCard } from "../components/DiscoveryCard";
 import { RichText } from "../components/RichText";
+import { userProfilePath } from "../components/UserIdentityLink";
 import {
   getDiscoveryFeed,
   clearUserSession,
@@ -68,7 +69,7 @@ export function HomePage() {
           newMembers: "Yeni üyeler",
           newMembersCopy: "Ağa yeni katılan, tanışmaya açık insanlar",
           trends: "Gündemdeki ilgi alanları",
-          trendsCopy: "Topluluğun şu anda konuştuğu başlıklar",
+          trendsCopy: "Topluluğun şu anda konuştuğu etiketler",
           allCategories: "Tüm kategoriler",
           europe: "Size yakın etkinlikler",
           europeCopy: "Konumuna en yakın buluşmaları keşfet.",
@@ -124,7 +125,7 @@ export function HomePage() {
           newMembers: "New members",
           newMembersCopy: "New people open to connecting",
           trends: "Trending interests",
-          trendsCopy: "Topics the community is discussing now",
+          trendsCopy: "Tags the community is discussing now",
           allCategories: "All categories",
           europe: "Events across Europe & beyond",
           europeCopy:
@@ -222,24 +223,24 @@ export function HomePage() {
     : language === "tr"
       ? user.accountType === "corporate"
         ? [
-            <>Profiline <Link to={`/users/id/${user.id}#interests`}>etiketler ekleyerek</Link> devam et; çalıştığın sanatçı ve markaların <Link to="/tags">etiket sayfalarına</Link> içerik yazmayı unutma.</>,
+            <>Profiline <Link to={`${userProfilePath(user)}#interests`}>etiketler ekleyerek</Link> devam et; çalıştığın sanatçı ve markaların <Link to="/tags">etiket sayfalarına</Link> içerik yazmayı unutma.</>,
             <>Mekânlarını oluştur, ayarlarını kişiselleştir ve <Link to="/contacts">bağlantılarını buraya taşı</Link>.</>,
             <><Link to="/finance/kyc">Kimliğini güvenle doğrula</Link>, doğrulanmış simgesini kazan ve sunduğumuz hizmetler için <Link to="/business">İşletmeler için</Link> sayfasını incele.</>,
           ]
         : [
             <>Üyesin; şimdi içerideki <Link to="/contacts">arkadaşlarını bul ve davet et</Link>.</>,
-            <>Kendin ile arkadaşlarının profillerine <Link to={`/users/id/${user.id}#interests`}>etiketler ekleyerek</Link> kendini ve tarzlarınızı ifade edin; sevdiğiniz mekânları takip edin.</>,
+            <>Kendin ile arkadaşlarının profillerine <Link to={`${userProfilePath(user)}#interests`}>etiketler ekleyerek</Link> kendini ve tarzlarınızı ifade edin; sevdiğiniz mekânları takip edin.</>,
             <><Link to="/settings">Ayarlarını kişiselleştirerek</Link> tercihlerine göre sosyalleşmeye başla.</>,
           ]
       : user.accountType === "corporate"
         ? [
-            <>Start by <Link to={`/users/id/${user.id}#interests`}>adding tags to your profile</Link>, and contribute to the <Link to="/tags">tag pages</Link> for the artists and brands you work with.</>,
+            <>Start by <Link to={`${userProfilePath(user)}#interests`}>adding tags to your profile</Link>, and contribute to the <Link to="/tags">tag pages</Link> for the artists and brands you work with.</>,
             <>Create your venues, personalize their settings and <Link to="/contacts">bring your connections here</Link>.</>,
             <><Link to="/finance/kyc">Verify your identity securely</Link>, earn the verified badge and explore our <Link to="/business">For business</Link> services.</>,
           ]
         : [
             <>You are in; now <Link to="/contacts">find friends already here and invite others</Link>.</>,
-            <>Express your style by <Link to={`/users/id/${user.id}#interests`}>adding tags</Link> to your profile and your friends' profiles, and follow the venues you like.</>,
+            <>Express your style by <Link to={`${userProfilePath(user)}#interests`}>adding tags</Link> to your profile and your friends' profiles, and follow the venues you like.</>,
             <>Personalize your <Link to="/settings">settings</Link> and start connecting based on your preferences.</>,
           ];
 

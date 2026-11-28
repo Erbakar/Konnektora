@@ -38,7 +38,7 @@ export async function notificationCards(db:PrismaService,viewerId:string,items:a
   let canRespond=false;
   if(["event_invite","event_manager"].includes(item.type)){const participation=await db.eventParticipant.findUnique({where:{eventId_userId:{eventId:item.targetId,userId:viewerId}},select:{status:true}});canRespond=participation?.status==="invited";body=`@${actor?.username??actor?.name??"Bir üye"} sizi etkinliğe${item.type==="event_manager"?" yönetici olarak":""} davet etti.`;}
   if(["place_invite","place_manager"].includes(item.type)){const membership=await db.placeMember.findUnique({where:{placeId_userId:{placeId:item.targetId,userId:viewerId}},select:{status:true}});canRespond=membership?.status==="invited";body=`@${actor?.username??actor?.name??"Bir üye"} sizi mekâna${item.type==="place_manager"?" yönetici olarak":""} davet etti.`;}
-  const card={...item,body,actors:actor?[actor]:[],entity,canRespond,admin:Boolean(data.admin),mediaUrl:data.mediaUrl??null,targetUrl:data.admin?"/help/rules":data.targetUrl??item.targetUrl,targetLabel:data.admin?"Konnektora Kuralları":data.targetLabel??item.targetLabel};
+  const card={...item,body,actors:actor?[actor]:[],entity,canRespond,admin:Boolean(data.admin||data.systemNotice),mediaUrl:data.mediaUrl??null,targetUrl:data.admin?"/help/rules":data.targetUrl??item.targetUrl,targetLabel:data.admin?"Konnektora Kuralları":data.targetLabel??item.targetLabel};
   const key=data.groupKey??item.id;const previous=groups.get(key);
   if(!previous){groups.set(key,card);continue;}
   for(const person of card.actors)if(!previous.actors.some((existing:any)=>existing.id===person.id))previous.actors.push(person);

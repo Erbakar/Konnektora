@@ -252,11 +252,13 @@ model User {
   gender                String?
   birthDate             DateTime?  @map("birth_date")
   website               String?
+  /// 28/11 #54: 2.–4. web siteleri (ilk adres "website" alanında kalır).
+  extraWebsites         String[]   @default([]) @map("extra_websites")
   companyName           String?    @map("company_name")
   tradeName             String?    @map("trade_name")
   companyType           String?    @map("company_type")
   businessCategory      String?    @map("business_category")
-  businessPlan          String     @default("free") @map("business_plan")
+  businessPlan         String     @default("free") @map("business_plan")
   businessPlanStartedAt DateTime?  @map("business_plan_started_at")
   memberPlan            String     @default("free") @map("member_plan")
   preferredLanguage     String     @default("tr") @map("preferred_language")
@@ -1920,4 +1922,23 @@ model EventRevision {
  event Event @relation(fields:[eventId],references:[id],onDelete:Cascade)
  @@index([eventId,createdAt])
  @@map("event_revisions")
+}
+
+/// 28/11 #55: etiket / etkinlik / mekân gönderilerindeki YouTube / SoundCloud gömmelerinin oEmbed kontrolü.
+/// Her gönderi + bağlantı için tek satır; bildirim yalnız bir kez gönderilir (notifiedAt).
+model EmbedLinkCheck {
+  id           String    @id @default(uuid())
+  commentId    String    @map("comment_id")
+  url          String
+  provider     String
+  status       String    @default("unknown")
+  failureCount Int       @default(0) @map("failure_count")
+  checkedAt    DateTime? @map("checked_at")
+  notifiedAt   DateTime? @map("notified_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@unique([commentId, url])
+  @@index([status, checkedAt])
+  @@map("embed_link_checks")
 }

@@ -240,6 +240,8 @@ describe("157 maddelik listenin 55-66 arası web davranışları", () => {
         { tag: { id: "tag-neutral", name: "Seramik", slug: "seramik" }, sentiment: "ok", common: false, commentCount: 0 },
         { tag: { id: "tag-dislike", name: "Gürültü", slug: "gurultu" }, sentiment: "dislike", common: false, commentCount: 0 },
       ],
+      // 28/11 #27: profile eklenmemiş ama gönderi yazılmış etiket.
+      postedTags: [{ tag: { id: "tag-posted", name: "Plak", slug: "plak" }, commentCount: 1, lastActivityAt: "2026-11-27T10:00:00.000Z" }],
       events: [],
       places: [],
       relationship: { isSelf: false, following: false, canMessage: true },
@@ -250,7 +252,14 @@ describe("157 maddelik listenin 55-66 arası web davranışları", () => {
       "/users/ada",
     ));
 
-    const interests = (await screen.findByRole("heading", { name: "İlgi alanları" })).closest("section")!;
+    // 28/11 #26: widget başlığı "Etiketler" ve solunda etiket ikonu.
+    const heading = await screen.findByRole("heading", { name: "Etiketler" });
+    expect(heading.querySelector("svg")).toBeInTheDocument();
+    const interests = heading.closest("section")!;
+    // 28/11 #27: yalnız gönderi yazılmış etiket duygu ikonu olmadan listelenir.
+    const posted = within(interests).getByRole("link", { name: /Plak/ });
+    expect(posted).toHaveAttribute("href", "/tags/plak?authorId=person-1&author=ada");
+    expect(posted.querySelector("[data-sentiment-icon]")).not.toBeInTheDocument();
     expect(interests.querySelector(".profile-interest.is-common")).not.toBeInTheDocument();
     expect(within(interests).queryByText(/ortak ilgi/i)).not.toBeInTheDocument();
     expect(within(interests).getByRole("link", { name: /Caz/ })).toHaveAttribute("href", "/tags/caz?authorId=person-1&author=ada");
@@ -484,15 +493,18 @@ describe("157 maddelik listenin 55-66 arası web davranışları", () => {
       relationship: { isSelf: true, following: false, canMessage: false },
     });
 
+    // 28/11 #56: eski "/users/id/<id>" adresi dostça "/users/<kullanıcı adı>" adresine yönlenir.
+    apiMocks.getPublicProfile.mockResolvedValue(await apiMocks.getPublicProfileById.getMockImplementation()?.(session.id));
     render(providers(
-      <Routes><Route path="/users/id/:userId" element={<PublicProfilePage />} /></Routes>,
+      <Routes><Route path="/users/id/:userId" element={<PublicProfilePage />} /><Route path="/users/:username" element={<PublicProfilePage />} /></Routes>,
       `/users/id/${session.id}`,
     ));
 
     expect(await screen.findByRole("heading", { name: `@${session.username}` })).toBeVisible();
     expect(apiMocks.getPublicProfileById).toHaveBeenCalledWith(session.id);
+    expect(apiMocks.getPublicProfile).toHaveBeenCalledWith(session.username);
     expect(screen.queryByRole("heading", { name: "Profil bulunamadı" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "İlgi alanları" }).closest("section")).toHaveAttribute("id", "interests");
+    expect(screen.getByRole("heading", { name: "Etiketler" }).closest("section")).toHaveAttribute("id", "interests");
   });
 
   it("sonuç bulunamadığında etiket oluşturma açıklamasını ve doğrudan oluşturma bağlantısını gösterir", async () => {

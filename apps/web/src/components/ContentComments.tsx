@@ -329,7 +329,7 @@ export function ContentComments({
               {comment.poll && comment.body.trim() === comment.poll.question ? null : <span className="post-copy">
                 <RichText hideEmbeddableUrls text={comment.body} />
               </span>}
-              <EmbeddedMedia text={comment.body} />
+              <EmbeddedMedia report={{ commentId: comment.id }} text={comment.body} />
               {comment.poll && pollKind ? <PollCard poll={comment.poll} kind={pollKind} queryKey={["content-comments", targetType, targetId]} tr={language === "tr"}/> : null}
               {comment.media?.length ? <MediaAlbum items={comment.media} owner={{ contentType: targetType === "event" ? "event_comment" : targetType === "place" ? "place_comment" : "tag_comment", contentId: comment.id, ownerId: comment.authorId, queryKeys: [["content-comments", targetType, targetId]] }}/> : null}
               <CommentActions
