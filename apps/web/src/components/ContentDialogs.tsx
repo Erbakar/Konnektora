@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useLanguage } from "../lib/i18n";
 import { formatTimeZoneOffset } from "../lib/formats";
 import { recordContentShare } from "../lib/api";
+import { ShareMessageForm } from "./ShareMessageForm";
 import { createCaptionCardFile, createEventStoryFile, createShareImageFile, downloadSocialFile, type EventStoryDetails } from "../lib/socialTemplates";
 import { instagramCaptionWithLink } from "../lib/shareCaptions";
 
@@ -42,11 +43,14 @@ export function ShareDialog({
   const [instagramResult, setInstagramResult] = useState<(InstagramShareResult & { channel?: VisualChannel }) | null>(null);
   const [pendingChannel, setPendingChannel] = useState<VisualChannel | null>(null);
   const [preparedCard, setPreparedCard] = useState<File | null>(null);
+  // 28/11 #43: "Harici paylaş" (mevcut kanallar) ve "Özel mesaj gönder" sekmeleri.
+  const [tab, setTab] = useState<"external" | "message">("external");
   const instagramCaption = instagramCaptionWithLink(instagramText?.trim() || text?.trim() || title, url);
   useEffect(() => {
     if (!open) return;
     void QRCode.toDataURL(url, { width: 240, margin: 1 }).then(setQrImage);
   }, [open, url]);
+  useEffect(() => { if (!open) setTab("external"); }, [open]);
   // 18/11: kart pencere açılınca hazırlanır; dokunuşta paylaşım menüsü beklemeden açılır (iOS kullanıcı etkileşimi süresi).
   useEffect(() => {
     if (!open) { setPreparedCard(null); return; }
@@ -115,6 +119,11 @@ export function ShareDialog({
           <Share2 size={21} />
           {tr ? "Paylaş" : "Share"}
         </h2>
+        <div aria-label={tr ? "Paylaşım türü" : "Share type"} className="feed-tabs share-sheet-tabs" role="tablist">
+          <button aria-selected={tab === "external"} className={tab === "external" ? "active" : ""} id="share-tab-external" onClick={() => setTab("external")} role="tab" type="button">{tr ? "Harici paylaş" : "Share externally"}</button>
+          <button aria-selected={tab === "message"} className={tab === "message" ? "active" : ""} id="share-tab-message" onClick={() => setTab("message")} role="tab" type="button">{tr ? "Özel mesaj gönder" : "Send private message"}</button>
+        </div>
+        {tab === "message" ? <div aria-labelledby="share-tab-message" role="tabpanel"><ShareMessageForm language={language} onShared={() => track("private_message")} targetId={targetId} targetType={targetType}/></div> : <div aria-labelledby="share-tab-external" className="share-sheet-external" role="tabpanel">
         <p>{tr ? "Bağlantıyı istediğin kanaldan topluluğunla paylaş." : "Share this link with your community using any channel."}</p>
         <div className="share-sheet-options" role="list">
           {options.map((option) => {
@@ -145,6 +154,7 @@ export function ShareDialog({
             </div>
           </div>
         ) : null}
+        </div>}
         {qrOpen && qrImage ? <div className="share-qr-backdrop" onClick={() => setQrOpen(false)} role="presentation"><section aria-label={tr ? "QR kodu" : "QR code"} aria-modal="true" onClick={(event) => event.stopPropagation()} role="dialog"><img alt={`${title} QR`} height="300" src={qrImage} width="300"/><strong>{tr ? "Ekrana dokunarak paylaşıma dön" : "Tap the screen to return to sharing"}</strong></section></div> : null}
       </div>
     </div>

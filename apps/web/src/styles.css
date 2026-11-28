@@ -14733,3 +14733,80 @@ button.follow-star { width: 25px; height: 25px; min-width: 25px; min-height: 25p
 .stats-coupon-summary dt { color: #6a786f; font-size: 13px; font-weight: 700; }
 .stats-coupon-summary dd { color: #23382d; font-size: 17px; font-weight: 750; margin: 4px 0 0; }
 @media (max-width: 720px) { .stats-coupon-summary { grid-template-columns: 1fr; } }
+/* 28/11 #6: Postane'de "Bir konuşma seç" ile "Cihaz bildirimleri" kutusu arasında boşluk. */
+.message-thread > .empty-state + .messages-push-banner { margin-top: 24px; }
+/* 28/11 #15: sesli mesaj — yazma kutusunun sağında mikrofon, kayıt/önizleme paneli ve mesaj balonundaki oynatıcı. */
+.message-composer-input { box-sizing: border-box; flex: 0 0 100%; grid-column: 1 / -1; position: relative; width: 100%; }
+.message-composer-input textarea { box-sizing: border-box; padding-right: 52px; width: 100%; }
+.advanced-composer.is-closed .message-composer-input :where(textarea, button) { cursor: not-allowed; opacity: 0.5; }
+.message-voice-action { align-items: center; background: #eef5f0; border: 1px solid #d5e4da; border-radius: 50%; color: #1d6545; cursor: pointer; display: inline-flex; height: 38px; justify-content: center; padding: 0; position: absolute; right: 8px; top: 8px; width: 38px; }
+.message-voice-action:not(:disabled):hover { background: #e1efe6; }
+.message-voice-action:disabled { cursor: not-allowed; opacity: 0.5; }
+.voice-recorder { align-items: center; background: #f4f8f5; border: 1px solid #d5e4da; border-radius: 14px; box-sizing: border-box; display: flex; flex: 0 0 100%; flex-wrap: wrap; gap: 8px 10px; grid-column: 1 / -1; min-height: 58px; padding: 8px 10px; width: 100%; }
+.voice-recorder > button:not(.primary-action) { align-items: center; background: white; border: 1px solid #d5e4da; border-radius: 50%; color: #254b37; cursor: pointer; display: inline-flex; flex: 0 0 38px; height: 38px; justify-content: center; padding: 0; width: 38px; }
+.voice-recorder > .voice-recorder-trash { color: #c23b3b; }
+.voice-recorder > .voice-recorder-toggle.is-stop { color: #c23b3b; }
+.voice-recorder > button:disabled { cursor: not-allowed; opacity: 0.5; }
+.voice-recorder-dot { animation: voice-recorder-blink 1s steps(2, start) infinite; background: #dc2626; border-radius: 50%; flex: 0 0 10px; height: 10px; width: 10px; }
+@keyframes voice-recorder-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .voice-recorder-dot { animation: none; } }
+.voice-recorder-time { color: #193527; font-variant-numeric: tabular-nums; font-weight: 800; min-width: 74px; }
+.voice-recorder .voice-waveform { flex: 1 1 140px; }
+.voice-recorder-send { margin: 0; }
+.voice-recorder-limit { color: #5f6b64; flex-basis: 100%; font-size: 12px; }
+.voice-waveform { align-items: center; display: flex; gap: 2px; height: 34px; min-width: 0; }
+.voice-waveform > i { background: #9fb8a8; border-radius: 2px; flex: 1 1 0; max-width: 5px; min-width: 2px; }
+.voice-waveform > i.is-played { background: #1d6545; }
+.voice-waveform.is-live > i { background: #2f7d55; transition: height 0.08s linear; }
+.voice-waveform.is-seekable { cursor: pointer; }
+.voice-waveform.is-seekable:focus-visible { border-radius: 6px; outline: 2px solid #2f7d55; outline-offset: 2px; }
+.voice-message { display: grid; gap: 4px; min-width: min(260px, 62vw); }
+.voice-message-player { align-items: center; display: flex; gap: 8px; }
+.voice-message-player .voice-waveform { flex: 1 1 auto; }
+.voice-message-toggle { align-items: center; background: #1d6545; border: 0; border-radius: 50%; color: white; cursor: pointer; display: inline-flex; flex: 0 0 34px; height: 34px; justify-content: center; padding: 0; width: 34px; }
+.voice-message-clock { color: #3d4d44; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+.voice-message-speed { background: white; border: 1px solid #c9dacf; border-radius: 999px; color: #193527; cursor: pointer; flex: 0 0 auto; font: inherit; font-size: 12px; font-weight: 800; min-width: 42px; padding: 3px 7px; }
+.voice-message-transcribe { align-items: center; background: none; border: 0; color: #1d6545; cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; font-weight: 700; gap: 4px; justify-self: start; padding: 0; }
+.voice-message-transcribe:not(:disabled):hover { text-decoration: underline; text-underline-offset: 3px; }
+.voice-message-transcript { font-size: 13px; margin: 0; white-space: pre-wrap; }
+.message-bubble .voice-message-transcript.form-error { color: #b42318; }
+/* 28/11 #5: düzenlenen mesajın medyaları, yükleme önizlemesi şeridiyle aynı görünümde. */
+.message-edit-media .message-edit-file { align-items: center; color: #254b37; display: grid; font-size: 12px; gap: 6px; height: 100%; justify-items: center; overflow-wrap: anywhere; padding: 10px; text-align: center; }
+.message-edit-media > small { align-self: center; }
+/* 28/11 #43: Paylaş penceresi sekmeleri, "Özel mesaj gönder" formu ve Postane'de paylaşılan içerik kartı. */
+.share-sheet-tabs { margin: 4px 0 12px; }
+.share-message-form { display: grid; gap: 12px; text-align: left; }
+.share-message-form .message-search-results { max-height: 240px; overflow-y: auto; }
+.share-message-form textarea { border: 1px solid #dfe7e1; border-radius: 10px; box-sizing: border-box; font: inherit; min-height: 84px; padding: 9px 11px; resize: vertical; width: 100%; }
+.share-message-form > .primary-action { justify-self: start; }
+.share-message-recipient { align-items: center; background: #f1f6f3; border: 1px solid #dfe7e1; border-radius: 999px; display: inline-flex; gap: 8px; justify-self: start; max-width: 100%; padding: 4px 6px 4px 4px; }
+.share-message-recipient strong { color: #193527; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-message-recipient button { align-items: center; background: transparent; border: 0; border-radius: 50%; color: #54645b; cursor: pointer; display: inline-flex; padding: 4px; }
+.share-message-form .form-success a, .share-message-login a { color: #1d6545; font-weight: 700; }
+.shared-content-card { border-left: 3px solid #2f7d55; display: grid; gap: 4px; margin: 8px 0 4px 14px; min-width: 0; padding: 2px 0 2px 12px; }
+.shared-content-card.has-avatar { align-items: center; gap: 10px; grid-template-columns: 52px minmax(0, 1fr); }
+.shared-content-card.has-avatar > div { display: grid; gap: 3px; min-width: 0; }
+.shared-content-avatar { align-items: center; background: #dce9df; border-radius: 10px; color: #1f5f46; display: inline-flex; height: 52px; justify-content: center; overflow: hidden; width: 52px; }
+.shared-content-avatar.is-round { border-radius: 50%; }
+.shared-content-avatar img { height: 100%; object-fit: cover; width: 100%; }
+.shared-content-title { color: #193527; font-weight: 800; overflow-wrap: anywhere; text-decoration: none; }
+.shared-content-title:hover { color: #1d6545; text-decoration: underline; text-underline-offset: 3px; }
+.shared-content-meta { align-items: center; color: #526359; display: flex; font-size: 13px; gap: 5px; min-width: 0; }
+.shared-content-meta svg { flex: 0 0 auto; }
+.shared-content-category { font-weight: 700; }
+.shared-content-card .member-name-line { align-items: center; display: flex; gap: 5px; min-width: 0; }
+.shared-content-quote { margin: 0; overflow-wrap: anywhere; padding-left: 30px; position: relative; white-space: pre-wrap; }
+.shared-content-quote::before { color: #167445; content: "\201C"; font: 40px/1 Georgia, serif; left: 0; position: absolute; top: -2px; }
+.shared-content-more { background: none; border: 0; color: #1d6545; cursor: pointer; font: inherit; font-weight: 700; padding: 0; }
+.shared-content-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.shared-content-card.is-unavailable p { color: #5f6b64; font-style: italic; margin: 0; }
+/* 28/11 #15: dar ekranda sesli mesaj balonu taşmaz (dalga formu çubukları daralır). */
+.voice-waveform { overflow: hidden; }
+.voice-waveform > i { min-width: 1px; }
+.voice-message { box-sizing: border-box; max-width: 100%; min-width: 0; width: min(300px, 58vw); }
+@media (max-width: 480px) {
+  .voice-waveform { gap: 1px; }
+  .voice-message-player { gap: 6px; }
+}
+/* 28/11 #15: ses kaydı sürerken yalnız kaydedicinin kendi "Gönder" düğmesi görünür. */
+.advanced-composer.is-voice-active > :is(.primary-action, .message-media-action) { display: none; }

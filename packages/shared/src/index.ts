@@ -1494,6 +1494,30 @@ export const adminPrivateMessageSchema = z.object({
   reportCount: z.number().int().nonnegative().optional(),
 });
 
+/** 28/11 #43: özel mesajla paylaşılan içeriğin kartı (sunucu her okumada güncel hâliyle çözer). */
+export const sharedContentTypeSchema = z.enum(["event", "place", "tag", "user", "event_post", "place_post", "tag_post", "social_post"]);
+export const sharedContentCardSchema = z.object({
+  type: sharedContentTypeSchema,
+  id: z.string(),
+  available: z.boolean(),
+  href: z.string().nullable(),
+  title: z.string(),
+  imageUrl: z.string().nullable().optional(),
+  startsAt: z.string().datetime().or(z.date()).nullable().optional(),
+  endsAt: z.string().datetime().or(z.date()).nullable().optional(),
+  timezone: z.string().nullable().optional(),
+  format: z.string().nullable().optional(),
+  venue: z.string().nullable().optional(),
+  city: z.string().nullable().optional(),
+  region: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+  category: z.string().nullable().optional(),
+  usageCount: z.number().int().nullable().optional(),
+  body: z.string().nullable().optional(),
+  userId: z.string().nullable().optional(),
+  username: z.string().nullable().optional(),
+});
+
 export const privateChatMessageSchema = z.object({
   id: z.string().uuid(),
   senderId: z.string().uuid().nullable(),
@@ -1504,6 +1528,14 @@ export const privateChatMessageSchema = z.object({
   attachmentType: z.string().nullable().optional(),
   attachmentName: z.string().nullable().optional(),
   attachmentSize: z.number().int().nonnegative().nullable().optional(),
+  // 28/11 #15: sesli mesaj süresi (ms), dalga formu ve yazıya döküm.
+  attachmentDurationMs: z.number().int().nonnegative().nullable().optional(),
+  attachmentPeaks: z.array(z.number()).nullable().optional(),
+  transcript: z.string().nullable().optional(),
+  // 28/11 #43: paylaşılan içerik.
+  sharedContentType: z.string().nullable().optional(),
+  sharedContentId: z.string().nullable().optional(),
+  sharedContent: sharedContentCardSchema.nullable().optional(),
   status: z.string(),
   readAt: z.string().datetime().or(z.date()).nullable(),
   editedAt: z.string().datetime().or(z.date()).nullable().optional(),
@@ -1549,6 +1581,8 @@ export const messageSearchResultSchema = privateChatMessageSchema.extend({
       avatarUrl: z.string().nullable().optional(),
     })
     .nullable(),
+  /** 28/11 #18: sonuç kişinin kullanıcı adı / ad soyad / marka adıyla mı, mesaj metniyle mi eşleşti? */
+  matchedBy: z.enum(["peer", "body"]).optional(),
 });
 
 export const conversationListSchema = z.object({
@@ -1760,6 +1794,8 @@ export type AdminPost = z.infer<typeof adminPostSchema>;
 export type AdminPrivateMessage = z.infer<typeof adminPrivateMessageSchema>;
 export type PrivateChatMessage = z.infer<typeof privateChatMessageSchema>;
 export type MessageSearchResult = z.infer<typeof messageSearchResultSchema>;
+export type SharedContentCard = z.infer<typeof sharedContentCardSchema>;
+export type SharedContentType = z.infer<typeof sharedContentTypeSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
 export type ConversationList = z.infer<typeof conversationListSchema>;
 export type ConversationMessages = z.infer<typeof conversationMessagesSchema>;
