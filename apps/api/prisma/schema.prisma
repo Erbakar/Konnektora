@@ -1921,3 +1921,37 @@ model EventRevision {
  @@index([eventId,createdAt])
  @@map("event_revisions")
 }
+
+/// 28/11 #31: Kampanyalar — "Arkadaşlarını bul & davet et", mekân ve etkinlik davetlerinden gelen geçerli, eşsiz üyelik davetleri.
+/// recipientKey: normalize edilmiş e-posta/telefonun sha256 özeti (ham iletişim bilgisi saklanmaz).
+model CampaignInvite {
+ id             String    @id @default(uuid())
+ inviterId      String    @map("inviter_id")
+ recipientKey   String    @map("recipient_key")
+ channel        String
+ source         String
+ signedUpUserId String?   @map("signed_up_user_id")
+ signedUpAt     DateTime? @map("signed_up_at")
+ createdAt      DateTime  @default(now()) @map("created_at")
+ @@unique([inviterId, recipientKey])
+ @@index([recipientKey])
+ @@index([signedUpUserId])
+ @@map("campaign_invites")
+}
+
+/// 28/11 #31: Kampanya hediyeleri — her kullanıcı her kampanya kademesinden bir kez yararlanır (userId + tier eşsiz).
+model CampaignReward {
+ id          String   @id @default(uuid())
+ userId      String   @map("user_id")
+ tier        String
+ audience    String
+ plan        String
+ months      Int
+ expiresAt   DateTime @map("expires_at")
+ grantedById String?  @map("granted_by_id")
+ note        String?
+ createdAt   DateTime @default(now()) @map("created_at")
+ @@unique([userId, tier])
+ @@index([createdAt])
+ @@map("campaign_rewards")
+}

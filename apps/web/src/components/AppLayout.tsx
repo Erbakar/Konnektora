@@ -9,6 +9,7 @@ import { publicSiteHref } from "../lib/domains";
 import { useLanguage } from "../lib/i18n";
 import { HeaderSearch } from "./HeaderSearch";
 import { DialogAccessibilityManager } from "./DialogAccessibilityManager";
+import { AlreadyMemberDialog } from "./AlreadyMemberDialog";
 import { CheckInDecisionDialog } from "./CheckInDecisionDialog";
 import { DevicePushPrompt } from "./DevicePushPrompt";
 
@@ -162,6 +163,8 @@ export function AppLayout() {
   return (
     <div className={`app-shell${user ? " authenticated-shell" : ""}`}>
       <DialogAccessibilityManager />
+      {/* 28/11 #32, #33 */}
+      <AlreadyMemberDialog />
       {liveCheckInDecision ? <CheckInDecisionDialog notification={liveCheckInDecision} onClose={() => { const id = liveCheckInDecision.id; setLiveCheckInDecision(null); void markMyNotificationRead(id).then(() => notificationsQuery.refetch()); }}/>: null}
       <DevicePushPrompt userId={user && storedUser?.onboardingCompleted !== false ? user.id : null} blocked={locationIntroOpen || onboardingAccessiblePaths.has(location.pathname)} />
       {locationIntroOpen ? <div className="dialog-backdrop location-intro-backdrop" role="presentation"><section aria-describedby="location-intro-description" aria-labelledby="location-intro-title" aria-modal="true" className="content-dialog location-intro-dialog" role="dialog"><button aria-label={language === "tr" ? "Şimdi değil" : "Not now"} className="passport-close" onClick={dismissLocationIntro} type="button"><X size={20}/></button><span className="location-intro-icon"><Navigation size={25}/></span><p className="eyebrow">{language === "tr" ? "Konum tabanlı keşif" : "Location-based discovery"}</p><h2 id="location-intro-title">{language === "tr" ? "Size daha yakın deneyimleri gösterelim" : "Let us show experiences closer to you"}</h2><p id="location-intro-description">{language === "tr" ? "Konnektora, özellikle etkinlikler ve mekânlarda ilgi alanı ve konum bazlı bir deneyim sunar. İsterseniz konum erişimine izin verebilir veya şimdi kapatıp kartlardaki konum bağlantısından daha sonra açabilirsiniz." : "Konnektora uses interests and location to improve event and venue discovery. Allow location access now, or close this message and enable it later from the location link on a card."}</p><div className="location-intro-actions"><button className="primary-action" onClick={requestLocationPermission} type="button">{language === "tr" ? "Konuma izin ver" : "Allow location"}</button><button className="secondary-action" onClick={dismissLocationIntro} type="button">{language === "tr" ? "Şimdi değil" : "Not now"}</button></div></section></div> : null}

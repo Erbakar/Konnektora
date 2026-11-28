@@ -39,6 +39,7 @@ import { IdentityService } from "../identity/identity.service";
 import { AuthService } from "../auth/auth.service";
 import { MailService } from "../mail/mail.service";
 import { SmsService } from "../sms/sms.service";
+import { recordCampaignInvites, safeCampaign } from "../campaigns/campaign-engine";
 
 const memberUserSelect = {
   privacySettings: { select: { profileNameAudience: true } },
@@ -811,6 +812,8 @@ export class PlacesService {
     });
     if (user.status === "invited" || (input.email || input.phone) && await isUndiscoverable(this.prisma, user.id)) await notifyMembershipInvite(this.prisma, actor, user, `place:${placeId}`, Boolean(input.email || input.phone));
     const acceptToken = user.status === "invited" ? await this.authService.createInviteAcceptToken(user.id) : undefined;
+    // 28/11 #31: Kampanyalar — e-posta/telefonla henüz üye olmayan birine gönderilen davet sayılır.
+    if(user.status === "invited" && (input.email || input.phone)) await safeCampaign(() => recordCampaignInvites(this.prisma, actor.id, [input.phone ? { phone: user.phone ?? input.phone } : { email: input.email }], "place"));
     if(user.status === "invited") {
       if(input.phone && user.phone)await this.smsService.sendContactInvite(user.phone,actorLabel(actor));
       else if(!user.email.endsWith("@invite.konnektora.local"))await this.mailService.sendContactInviteEmail({to:user.email,name:user.name,invitedByName:actorLabel(actor)});

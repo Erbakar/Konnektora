@@ -14645,3 +14645,43 @@ button.follow-star { width: 25px; height: 25px; min-width: 25px; min-height: 25p
 .location-map-permission { display: grid; gap: 4px; margin: 0; }
 .location-map-permission > button { align-items: center; background: none; border: 0; color: #1d6545; cursor: pointer; display: inline-flex; font: inherit; font-weight: 700; gap: 6px; justify-self: start; padding: 0; text-decoration: underline; }
 .location-map-permission > small { color: #5f6b64; }
+
+/* 28/11 #31: Kampanyalar sayfası — 3 pencere yan yana (tablet ve mobilde alt alta). */
+.campaigns-page { display: grid; gap: 28px; }
+.campaigns-page > header { text-align: center; }
+.campaigns-page > header h1 { font-size: clamp(38px, 5vw, 62px); letter-spacing: -0.05em; margin: 10px auto; max-width: 800px; }
+.campaigns-page > header p { color: #66756d; font-size: 18px; line-height: 1.55; margin: 0 auto; max-width: 680px; }
+.campaigns-notice { align-items: flex-start; background: #fff8ea; border: 1px solid #f1d9a8; border-radius: 14px; display: flex; gap: 10px; line-height: 1.5; margin: 0; padding: 14px 16px; }
+.campaigns-notice > svg { color: #9a6412; flex: 0 0 auto; margin-top: 2px; }
+.campaigns-grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.campaign-panel { background: #fff; border: 1px solid #dce6df; border-radius: 22px; display: flex; flex-direction: column; gap: 12px; padding: 26px; }
+.campaign-panel h2 { font-size: 22px; margin: 0; }
+.campaign-panel p { color: #3f4d45; line-height: 1.6; margin: 0; }
+.campaign-panel ul { display: grid; gap: 10px; list-style: none; margin: 4px 0 0; padding: 0; }
+.campaign-panel li { align-items: flex-start; background: var(--surface-soft); border-radius: 12px; display: flex; gap: 8px; line-height: 1.45; padding: 10px 12px; }
+.campaign-panel li > svg { color: #1d6545; flex: 0 0 auto; margin-top: 2px; }
+.campaign-panel li.is-earned { background: #e3f5ea; outline: 1.5px solid #38a96c; }
+.campaign-panel li em { color: #1d6545; font-style: normal; font-weight: 700; }
+.campaign-panel-icon { align-items: center; background: #e9f7ef; border-radius: 16px; color: #146b42; display: inline-flex; height: 52px; justify-content: center; width: 52px; }
+.campaign-progress { border-top: 1px solid #dce6df; margin-top: auto !important; padding-top: 12px; }
+.campaigns-terms { background: var(--surface-soft); border-radius: 22px; padding: 22px 26px; }
+.campaigns-terms h2 { font-size: 20px; margin: 0 0 10px; }
+.campaigns-terms ul { color: #3f4d45; display: grid; gap: 8px; line-height: 1.55; margin: 0; padding-left: 20px; }
+@media (max-width: 1100px) { .campaigns-grid { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .campaign-panel, .campaigns-terms { padding: 20px 18px; } }
+/* 28/11 #31: Mağaza & Fiyatlar sayfasının altındaki yeşil "Kampanyalar" penceresi. */
+.store-campaigns-box { align-items: center; background: var(--brand); border-radius: 22px; color: #fff; display: flex; gap: 18px; justify-content: space-between; margin-top: 36px; padding: 26px 28px; }
+.store-campaigns-box h2 { color: #fff; margin: 0 0 6px; }
+.store-campaigns-box p { color: rgba(255, 255, 255, 0.88); line-height: 1.5; margin: 0; }
+.store-campaigns-cta { align-items: center; background: var(--accent); border-radius: var(--radius-sm); color: var(--brand-deep); display: inline-flex; flex: 0 0 auto; font-weight: 700; justify-content: center; min-height: var(--action-height); padding: 0 28px; }
+.store-campaigns-cta:hover, .store-campaigns-cta:focus-visible { background: #dcff94; }
+@media (max-width: 760px) { .store-campaigns-box { align-items: stretch; flex-direction: column; padding: 22px 18px; } }
+/* 28/11 #32, #33: "Zaten üyesiniz" lightbox'ı. */
+.already-member-backdrop { z-index: 2100; }
+.already-member-dialog { max-width: 460px; padding: 34px; position: relative; text-align: center; }
+.already-member-dialog h2 { margin: 4px 0 0; }
+.already-member-dialog > p { color: var(--muted); line-height: 1.6; margin: 0; }
+.already-member-dialog .passport-close { position: absolute; right: 16px; top: 16px; }
+.already-member-icon { align-items: center; background: #e9f7ef; border-radius: 18px; color: #146b42; display: inline-flex; height: 58px; justify-content: center; justify-self: center; width: 58px; }
+.already-member-actions .primary-action { min-height: var(--dialog-action-height); width: 100%; }
+@media (max-width: 520px) { .already-member-dialog { padding: 28px 20px 22px; } }

@@ -37,6 +37,8 @@ export function SiteFooter() {
             <div className="site-footer-section-links" id="footer-konnektora-links">
               <a href={publicSiteHref("/store")}>{language === "tr" ? "Mağaza & Fiyatlar" : "Store & Pricing"}</a>
               <Link to="/business">{language === "tr" ? "İşletmeler için" : "For business"}</Link>
+              {/* 28/11 #31 */}
+              <Link to="/kampanyalar">{language === "tr" ? "Kampanyalar" : "Campaigns"}</Link>
             </div>
           </div>
           <div className={`site-footer-section${openSection === "discover" ? " is-open" : ""}`}>
@@ -48,6 +50,9 @@ export function SiteFooter() {
               <Link to="/events">{t("events")}</Link>
               <Link to="/places">{t("places")}</Link>
               <Link to="/tags">{t("tags")}</Link>
+              {/* 28/11 #46 */}
+              <Link to="/community">{t("members")}</Link>
+              <Link to="/search">{language === "tr" ? "Arama" : "Search"}</Link>
             </div>
           </div>
           <div className={`site-footer-section${openSection === "help" ? " is-open" : ""}`}>

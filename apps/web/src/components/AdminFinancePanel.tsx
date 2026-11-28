@@ -1,6 +1,7 @@
 import { HeldEventDetail } from "./HeldEventDetail";
 import { PlatformIncomeReport } from "./PlatformIncomeReport";
 import { PlanAdmin } from "./PlanAdmin";
+import { CampaignAdmin } from "./CampaignAdmin";
 import { FinanceInvoices } from "./FinanceInvoices";
 import { FinanceHistory } from "./FinanceHistory";
 import { CuratorFinanceAdmin } from "./CuratorFinanceAdmin";
@@ -95,7 +96,7 @@ export function AdminFinancePanel({ view }: { view?: AdminFinanceView } = {}) {
   if (view === "customer-plan-usage") return <div className="admin-finance-panel"><BackofficePlaceholder title="Kullanıcının paket kullanım raporu">Üye bazında paket ve kota kullanım raporu henüz hazır değil. Paket tanımları ve hediye denemeler “Paket ve hizmetlerin yönetimi” altında yönetilir.</BackofficePlaceholder></div>;
   if (view === "invoices") return <div className="admin-finance-panel"><FinanceInvoices admin/></div>;
   if (view === "plans") return <div className="admin-finance-panel"><PlanAdmin view="catalog"/></div>;
-  if (view === "plan-gifts") return <div className="admin-finance-panel"><PlanAdmin view="gifts"/></div>;
+  if (view === "plan-gifts") return <div className="admin-finance-panel"><PlanAdmin view="gifts"/><CampaignAdmin/></div>;
   if (view === "platform-income") return <div className="admin-finance-panel"><PlatformIncomeReport/></div>;
   return <div className="admin-finance-panel"><button type="button" aria-expanded={showPlatform} onClick={()=>setShowPlatform(!showPlatform)}>Konnektora gelirleri</button>{showPlatform && <PlatformIncomeReport/>}<button type="button" aria-expanded={showPlans} onClick={()=>setShowPlans(!showPlans)}>Paket yönetimi</button>{showPlans && <PlanAdmin/>}<button type="button" className="secondary-action" aria-expanded={showInvoices} onClick={() => setShowInvoices(!showInvoices)}>Faturalar</button>{showInvoices ? <FinanceInvoices admin/> : null}<button type="button" className="secondary-action" aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>Tüm hesap hareketleri</button>{showHistory ? <FinanceHistory admin/> : null}<button type="button" className="secondary-action" aria-expanded={showCurators} onClick={() => setShowCurators(!showCurators)}>Küratörler ve gelir oranları</button>{showCurators ? <CuratorFinanceAdmin/> : null}{filterBar}<p>Her tabloda en güncel 200 kayıt gösterilir. Banka bağlantısı bilgileri yalnız görüntülenir.</p>
     {feedback}

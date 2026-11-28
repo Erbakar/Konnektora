@@ -11376,3 +11376,11 @@ export function uploadTagCommentMediaWithProgress(commentId: string, file: File,
   form.set("file", normalizeMediaFile(file));
   return uploadFormWithProgress(`/tags/comments/${commentId}/media`, form, z.unknown(), onProgress);
 }
+
+/** 28/11 #31: Kampanyalar — kişisel ilerleme ve Backoffice Instagram kampanyası. */
+const campaignProgressSchema = z.object({ accountType: z.enum(["individual", "corporate"]), phoneVerified: z.boolean(), validInvites: z.number(), signups: z.number(), rewards: z.array(z.object({ tier: z.string(), plan: z.string(), months: z.number(), expiresAt: z.string(), createdAt: z.string() })) });
+export type CampaignProgress = z.infer<typeof campaignProgressSchema>;
+export function getCampaignProgress() { return requestJson("/campaigns/me", campaignProgressSchema, { auth: "user" }); }
+const campaignRewardSchema = z.object({ id: z.string(), userId: z.string(), tier: z.string(), plan: z.string(), months: z.number(), expiresAt: z.string(), grantedById: z.string().nullable(), note: z.string().nullable(), createdAt: z.string() });
+export function grantInstagramCampaign(userId: string, note?: string) { return requestJson(`/admin/campaigns/instagram/${userId}`, campaignRewardSchema, { auth: "admin", method: "POST", body: JSON.stringify(note ? { note } : {}) }); }
+export function listCampaignRewards() { return requestJson("/admin/campaigns/rewards", z.array(campaignRewardSchema), { auth: "admin" }); }

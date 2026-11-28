@@ -36,6 +36,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { canUseAdvancedAnalytics, canUseGuestListPlan } from "../common/analytics-access";
 import { SmsService } from "../sms/sms.service";
+import { recordCampaignInvites, safeCampaign } from "../campaigns/campaign-engine";
 import {
   CreateEventDto,
   CheckInDecisionDto,
@@ -1514,6 +1515,8 @@ export class EventsService {
         ? await this.authService.createInviteAcceptToken(invitee.id)
         : undefined;
 
+    // 28/11 #31: Kampanyalar — e-posta/telefonla henüz üye olmayan birine gönderilen davet sayılır.
+    if(invitee.status === "invited" && (input.email || input.phone)) await safeCampaign(() => recordCampaignInvites(this.prisma, actor.id, [input.phone ? { phone: invitee.phone ?? input.phone } : { email: input.email }], "event"));
     if(invitee.status === "invited") {
       if(input.phone && invitee.phone)await this.smsService.sendContactInvite(invitee.phone,actorLabel(actor));
       else if(!invitee.email.endsWith("@invite.konnektora.local"))await this.mailService.sendContactInviteEmail({to:invitee.email,name:invitee.name,invitedByName:actorLabel(actor)});
