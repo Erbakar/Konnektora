@@ -25,6 +25,9 @@ import {
   createContentComment,
   createContentPoll,
   deleteContentComment,
+  deleteContentMedia,
+  deleteContentPoll,
+  updateContentPoll,
   followUser,
   getUserSession,
   listFollowing,
@@ -55,6 +58,7 @@ import { DraftLeaveGuard } from "./DraftLeaveGuard";
 import { useGuestListEntitlement } from "../lib/useGuestListEntitlement";
 import { formatPostDateTime } from "../lib/formats";
 import { GuestListAction } from "./GuestListAction";
+import { focusComposer, pollDraftForValidation, usePostEditor } from "../lib/postEdit";
 
 export function ContentComments({
   targetType,
@@ -149,6 +153,36 @@ export function ContentComments({
       window.requestAnimationFrame(() => document.getElementById(`post-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
     },
   });
+  // 28/11 #2, #3: ana gönderi "Düzenle" ile ana gönderi kutusunda düzenlenir (metin, medya, anket).
+  const composerRef = useRef<HTMLFormElement>(null);
+  const commentMediaType = targetType === "event" ? "event_comment" : targetType === "place" ? "place_comment" : "tag_comment";
+  const editor = usePostEditor({
+    updateBody: (id, text) => updateContentComment(id, text),
+    deleteMedia: (id, mediaId) => deleteContentMedia(commentMediaType, id, mediaId),
+    uploadMedia: (id, file, onProgress) => uploadContentMediaWithProgress(commentMediaType, id, file, onProgress),
+    ...(pollKind ? {
+      createPoll: (id: string, poll: PollDraft) => createContentPoll(id, pollDraftInput(poll)),
+      updatePoll: (id: string, poll: PollDraft) => updateContentPoll(id, { ...pollDraftInput(poll), closesAt: poll.closesAt ? new Date(poll.closesAt).toISOString() : null }),
+      deletePoll: (id: string) => deleteContentPoll(id),
+    } : {}),
+    onSaved: async (id) => {
+      await client.invalidateQueries({ queryKey: ["content-comments", targetType, targetId] });
+      window.requestAnimationFrame(() => document.getElementById(`post-${id}`)?.scrollIntoView?.({ behavior: "smooth", block: "center" }));
+    },
+  });
+  const editing = editor.target;
+  const composerBody = editing ? editor.body : body;
+  const setComposerBody = editing ? editor.setBody : setBody;
+  const composerFiles = editing ? editor.files : media;
+  const setComposerFiles = editing ? editor.setFiles : setMedia;
+  const composerPoll = editing ? editor.poll : pollDraft;
+  const setComposerPoll = editing ? editor.setPoll : setPollDraft;
+  const composerBusy = editing ? editor.saving : create.isPending;
+  const startEdit = (comment: ContentThreadComment) => {
+    editor.start(comment);
+    setPollError("");
+    focusComposer(composerRef.current);
+  };
   const followingIds = new Set(
     (following.data ?? []).map((member) => member.id),
   );
@@ -339,6 +373,7 @@ export function ContentComments({
                 )}
                 targetType={targetType}
                 onChanged={onChanged}
+                onEdit={() => startEdit(comment)}
               >
                 {/* 12/08 #31: önce mevcut alt yorumlar, altında alt yorum yazma alanı. */}
                 {comment.replies?.length ? (
@@ -353,43 +388,50 @@ export function ContentComments({
       </div>
       {user ? (
         <form
-          className={pollKind ? "content-post-composer" : undefined}
+          className={`${pollKind ? "content-post-composer" : ""}${editing ? " is-editing" : ""}`.trim() || undefined}
+          ref={composerRef}
           onSubmit={(event) => {
             event.preventDefault();
-            if (pollDraft) {
-              const problem = pollDraftError(pollDraft, language === "tr");
+            if (composerPoll) {
+              const problem = pollDraftError(editing ? pollDraftForValidation(composerPoll, editing.poll) : composerPoll, language === "tr");
               setPollError(problem);
               if (problem) return;
             }
+            if (editing) { if (!editor.isEmpty) editor.save.mutate(); return; }
             if (body.trim() || media.length || pollDraft) create.mutate();
           }}
         >
+          {editing ? <div className="post-edit-banner" role="status"><strong><Edit3 size={16}/>{language === "tr" ? "Gönderiyi düzenle" : "Edit post"}</strong><button className="post-edit-cancel" disabled={editor.saving} onClick={() => { editor.cancel(); setPollError(""); }} type="button">{language === "tr" ? "Vazgeç" : "Cancel"}</button></div> : null}
           <textarea
+            aria-label={editing ? language === "tr" ? "Gönderiyi düzenle" : "Edit post" : undefined}
             maxLength={3000}
             placeholder={language === "tr" ? "Yorum yaz…" : "Write a comment…"}
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
+            value={composerBody}
+            onChange={(event) => setComposerBody(event.target.value)}
           />
           <button
             className="primary-action"
-            disabled={(!body.trim() && !media.length && !pollDraft) || create.isPending}
+            disabled={editing ? editor.isEmpty || editor.saving : (!body.trim() && !media.length && !pollDraft) || create.isPending}
           >
             <Send size={17} />
-            {/* 26/11 #104: "Gönder" yerine "Yayınla"; yükleme sürdükçe "Yayınlanıyor…" */}
-            {create.isPending ? language === "tr" ? "Yayınlanıyor…" : "Publishing…" : language === "tr" ? "Yayınla" : "Publish"}
+            {/* 26/11 #104: "Gönder" yerine "Yayınla"; yükleme sürdükçe "Yayınlanıyor…" — 28/11: düzenlemede "Kaydet" */}
+            {editing
+              ? editor.saving ? language === "tr" ? "Kaydediliyor…" : "Saving…" : language === "tr" ? "Kaydet" : "Save"
+              : create.isPending ? language === "tr" ? "Yayınlanıyor…" : "Publishing…" : language === "tr" ? "Yayınla" : "Publish"}
           </button>
           {/* 26/11 #63: düğme ortak medya seçicinin dosya girişini açar (tek denetim, aynı uyarılar). */}
           <label className="comment-media-picker composer-link" htmlFor={mediaInputId}>
             <ImagePlus aria-hidden="true" size={20}/>
             <span>{language === "tr" ? "Resim / video ekle" : "Add photo / video"}</span>
           </label>
-          {pollKind ? <button type="button" className={`comment-poll-toggle composer-link${pollDraft ? " active" : ""}`} aria-pressed={Boolean(pollDraft)} onMouseDown={(event) => event.preventDefault()} onClick={() => { setPollDraft((current) => current ? null : emptyPollDraft()); setPollError(""); }}><BarChart3 size={18}/><span>{language === "tr" ? "Anket ekle" : "Add poll"}</span></button> : null}
+          {pollKind ? <button type="button" className={`comment-poll-toggle composer-link${composerPoll ? " active" : ""}`} aria-pressed={Boolean(composerPoll)} onMouseDown={(event) => event.preventDefault()} onClick={() => { setComposerPoll(composerPoll ? null : emptyPollDraft()); setPollError(""); }}><BarChart3 size={18}/><span>{language === "tr" ? "Anket ekle" : "Add poll"}</span></button> : null}
           <ComposerTips />
-          {pollKind && pollDraft ? <PollComposer draft={pollDraft} kind={pollKind} onChange={(next) => { setPollDraft(next); setPollError(""); }} onRemove={() => { setPollDraft(null); setPollError(""); }} tr={language === "tr"}/> : null}
+          {pollKind && composerPoll ? <PollComposer draft={composerPoll} kind={pollKind} onChange={(next) => { setComposerPoll(next); setPollError(""); }} onRemove={() => { setComposerPoll(null); setPollError(""); }} tr={language === "tr"}/> : null}
           {pollError ? <p className="form-error" role="alert">{pollError}</p> : null}
 
-          <MediaPicker files={media} inputId={mediaInputId} language={language} max={50} onChange={setMedia} progress={uploadProgress} uploading={create.isPending}/>
-          {create.isPending ? <LoaderCircle className="spin" size={15} /> : null}
+          <MediaPicker existing={editing ? editor.keptMedia : undefined} files={composerFiles} inputId={mediaInputId} language={language} max={50} onChange={setComposerFiles} onRemoveExisting={editing ? editor.removeKept : undefined} progress={editing ? editor.progress : uploadProgress} uploading={composerBusy}/>
+          {composerBusy ? <LoaderCircle className="spin" size={15} /> : null}
+          {editor.save.isError ? <p role="alert" className="form-error">{editor.save.error instanceof Error && editor.save.error.message ? `${editor.save.error.message} ` : ""}{language === "tr" ? "Değişiklikler kaydedilemedi. Yeniden Kaydet'e basarak kalan adımları tamamlayabilirsiniz." : "Changes could not be saved. Press Save again to finish the remaining steps."}</p> : null}
           {draftScope ? <DraftLeaveGuard active={Boolean(body.trim()) && !create.isPending} kind="post" onDiscard={clearBodyDraft} /> : null}
         </form>
       ) : (
@@ -415,8 +457,11 @@ function CommentActions({
   shareContext,
   organizerId,
   children,
+  onEdit,
 }: {
   children?: ReactNode;
+  /** 28/11 #2, #3: ana gönderi düzenlemesi ana gönderi kutusunda yapılır; verilmezse satır içi düzenleyici açılır. */
+  onEdit?: () => void;
   organizerId?: string | null;
   comment: ContentThreadComment;
   currentUserId?: string;
@@ -579,7 +624,7 @@ function CommentActions({
             ) : null}
             {comment.authorId === currentUserId ? (
               <button
-                onClick={() => { setEditBody(comment.body); setEditing(true); }}
+                onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); if (onEdit) { onEdit(); return; } setEditBody(comment.body); setEditing(true); }}
                 type="button"
               >
                 <Edit3 size={17} />

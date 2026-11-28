@@ -7,7 +7,7 @@ import { removeDurableUpload } from "../media-storage/durable-storage";
 import { resolve } from "path";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateCommentDto, CreateMediaDto, CreateReactionDto, CreatePollDto, VotePollDto } from "./content.dto";
-import { createPoll, pollSummaries, votePoll } from "./polls";
+import { createPoll, deletePoll, pollSummaries, updatePoll, votePoll } from "./polls";
 
 @Injectable()
 export class ContentService {
@@ -308,6 +308,14 @@ export class ContentService {
     return createPoll(this.prisma, commentId, input, user);
   }
 
+  updatePoll(commentId: string, input: CreatePollDto, user: User) {
+    return updatePoll(this.prisma, commentId, input, user);
+  }
+
+  deletePoll(commentId: string, user: User) {
+    return deletePoll(this.prisma, commentId, user);
+  }
+
   votePoll(pollId: string, input: VotePollDto, user: User) {
     return votePoll(this.prisma, pollId, input, user);
   }
@@ -334,7 +342,16 @@ export class ContentService {
     const comment = await this.prisma.contentComment.findUnique({ where: { id } });
     if (!comment || comment.status !== "active") throw new NotFoundException("Yorum bulunamadı.");
     if (comment.authorId !== user.id && !["admin", "super_admin"].includes(user.role)) throw new ForbiddenException("Bu yorumu düzenleyemezsiniz.");
-    return this.prisma.contentComment.update({ where: { id }, data: { body: body.trim().replace(/\n{3,}/g, "\n\n") } });
+    const text = body.trim().replace(/\n{3,}/g, "\n\n");
+    // 28/11 #2, #3: metni boşaltılan gönderi yalnız medyası ya da anketi varsa kaydedilir.
+    if (!text) {
+      const [media, poll] = await Promise.all([
+        this.prisma.mediaFile.count({ where: { contentId: id, contentType: { in: ["event_comment", "place_comment", "tag_comment", "comment_reply"] }, status: "active" } }),
+        this.prisma.contentPoll.count({ where: { commentId: id } }),
+      ]);
+      if (!media && !poll) throw new BadRequestException("Gönderi metni boş olamaz.");
+    }
+    return this.prisma.contentComment.update({ where: { id }, data: { body: text } });
   }
 
   async deleteComment(id: string, user: User) {

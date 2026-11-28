@@ -126,6 +126,8 @@ export async function pollSummaries(db: PrismaService, commentIds: string[], vie
       allowOpenAnswer: poll.allowOpenAnswer,
       audience: poll.audience,
       closesAt: closesAt ? closesAt.toISOString() : null,
+      // 28/11 #2, #3: düzenleme formu yalnız sahibin belirlediği kapanma zamanını doldurur (etkinlik bitişi değil).
+      customClosesAt: poll.closesAt ? poll.closesAt.toISOString() : null,
       closed,
       canVote,
       viewerVoted,
@@ -144,4 +146,87 @@ export async function pollSummaries(db: PrismaService, commentIds: string[], vie
     });
   }
   return result;
+}
+
+const optionKey = (label: string) => clean(label).toLocaleLowerCase("tr-TR");
+
+/**
+ * 28/11 #2, #3: ana gönderi düzenlenirken anket de düzenlenebilir. Oyların korunma kuralı:
+ * - Soru, kimlerin yanıtlayabileceği, açık uçlu cevap ve kapanma zamanı oyları etkilemez.
+ * - Metni aynı kalan seçenek (büyük/küçük harf ve boşluk farkı yok sayılır) kimliğini ve oylarını korur;
+ *   metni değişen ya da kaldırılan seçenek silinir ve oyları da silinir (oy, oy verenin seçmediği bir
+ *   cevaba taşınmaz). Yeni seçenekler 0 oyla eklenir.
+ * - Katılımcıların eklediği açık uçlu cevaplar listede gönderilmese de oylarıyla kalır.
+ * - Tek seçime geçilir ya da en fazla seçim sayısı düşürülürse, artık sınırı aşan kullanıcıların oyları
+ *   sıfırlanır; bu kişiler yeniden oy verebilir.
+ */
+export function planPollOptionUpdate(existing: Array<{ id: string; label: string; isOpenAnswer: boolean }>, labels: string[]) {
+  const wanted = [...new Map(labels.map(clean).filter(Boolean).map((label) => [optionKey(label), label])).values()];
+  const byKey = new Map(existing.map((option) => [optionKey(option.label), option]));
+  const keep: Array<{ id: string; label: string; sortOrder: number }> = [];
+  const create: Array<{ label: string; sortOrder: number }> = [];
+  wanted.forEach((label, sortOrder) => {
+    const match = byKey.get(optionKey(label));
+    if (match) keep.push({ id: match.id, label, sortOrder });
+    else create.push({ label, sortOrder });
+  });
+  const keptIds = new Set(keep.map((option) => option.id));
+  const remove = existing.filter((option) => !option.isOpenAnswer && !keptIds.has(option.id)).map((option) => option.id);
+  const openAnswers = existing.filter((option) => option.isOpenAnswer && !keptIds.has(option.id)).map((option, index) => ({ id: option.id, sortOrder: wanted.length + index }));
+  return { options: wanted, keep, create, remove, openAnswers };
+}
+
+/** Kaldırılan seçenekler düşüldükten sonra oy sayısı yeni seçim sınırını aşan kullanıcılar (oyları sıfırlanır). */
+export function votersOverLimit(votes: Array<{ userId: string; optionId: string }>, limit: number, removedOptionIds: Iterable<string> = []) {
+  const removed = new Set(removedOptionIds);
+  const counts = new Map<string, number>();
+  for (const vote of votes) if (!removed.has(vote.optionId)) counts.set(vote.userId, (counts.get(vote.userId) ?? 0) + 1);
+  return [...counts].filter(([, count]) => count > limit).map(([userId]) => userId);
+}
+
+async function ownedPoll(db: PrismaService, commentId: string, user: User) {
+  const comment = await db.contentComment.findUnique({ where: { id: commentId }, select: { id: true, authorId: true, status: true, poll: { include: { options: { select: { id: true, label: true, isOpenAnswer: true } }, votes: { select: { userId: true, optionId: true } } } } } });
+  if (!comment || comment.status !== "active") throw new NotFoundException("İleti bulunamadı.");
+  if (comment.authorId !== user.id) throw new ForbiddenException("Anketi yalnız ileti sahibi düzenleyebilir.");
+  if (!comment.poll) throw new NotFoundException("Bu iletide anket yok.");
+  return comment.poll;
+}
+
+export async function updatePoll(db: PrismaService, commentId: string, input: PollInput, user: User) {
+  const poll = await ownedPoll(db, commentId, user);
+  const question = clean(input.question ?? "");
+  if (question.length < 2 || question.length > 300) throw new BadRequestException("Anket sorusu 2-300 karakter olmalıdır.");
+  const plan = planPollOptionUpdate(poll.options, input.options ?? []);
+  if (plan.options.length < 2 || plan.options.length > 20 || plan.options.some((label) => label.length > 160)) throw new BadRequestException("Ankette 2-20 farklı seçenek bulunmalıdır; her seçenek en fazla 160 karakter olabilir.");
+  const allowMultiple = Boolean(input.allowMultiple);
+  const totalOptions = plan.options.length + plan.openAnswers.length;
+  const maxChoices = allowMultiple ? Math.max(2, Math.min(Number(input.maxChoices) || totalOptions, totalOptions)) : 1;
+  let closesAt: Date | null = null;
+  if (input.closesAt) {
+    closesAt = new Date(input.closesAt);
+    if (Number.isNaN(closesAt.getTime())) throw new BadRequestException("Anket kapanma zamanı geçersiz.");
+    // Değişmeyen (geçmişte kalmış olabilir) kapanma zamanı yeniden doğrulanmaz; yeni bir zaman gelecekte olmalıdır.
+    const unchanged = Boolean(poll.closesAt && Math.abs(poll.closesAt.getTime() - closesAt.getTime()) < 60_000);
+    if (!unchanged && closesAt.getTime() <= Date.now()) throw new BadRequestException("Anket kapanma zamanı gelecekte olmalıdır.");
+    if (unchanged) closesAt = poll.closesAt;
+  }
+  const resetUsers = votersOverLimit(poll.votes, maxChoices, plan.remove);
+  await db.$transaction(async (tx) => {
+    await tx.contentPoll.update({ where: { id: poll.id }, data: { question, allowMultiple, maxChoices, allowOpenAnswer: Boolean(input.allowOpenAnswer), audience: input.audience === "participants" ? "participants" : "everyone", closesAt } });
+    if (plan.remove.length) await tx.contentPollOption.deleteMany({ where: { pollId: poll.id, id: { in: plan.remove } } });
+    for (const option of plan.keep) await tx.contentPollOption.update({ where: { id: option.id }, data: { label: option.label, sortOrder: option.sortOrder, isOpenAnswer: false } });
+    for (const option of plan.openAnswers) await tx.contentPollOption.update({ where: { id: option.id }, data: { sortOrder: option.sortOrder } });
+    if (plan.create.length) await tx.contentPollOption.createMany({ data: plan.create.map((option) => ({ pollId: poll.id, label: option.label, sortOrder: option.sortOrder })) });
+    if (resetUsers.length) {
+      await tx.contentPollVote.deleteMany({ where: { pollId: poll.id, userId: { in: resetUsers } } });
+      await tx.contentPollOption.deleteMany({ where: { pollId: poll.id, isOpenAnswer: true, votes: { none: {} } } });
+    }
+  });
+  return (await pollSummaries(db, [commentId], user.id)).get(commentId);
+}
+
+export async function deletePoll(db: PrismaService, commentId: string, user: User) {
+  const poll = await ownedPoll(db, commentId, user);
+  await db.contentPoll.delete({ where: { id: poll.id } });
+  return { ok: true };
 }

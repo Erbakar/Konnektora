@@ -9377,6 +9377,7 @@ export const contentPollSummarySchema = z.object({
   allowOpenAnswer: z.boolean(),
   audience: z.enum(["everyone", "participants"]).or(z.string()),
   closesAt: z.string().nullable(),
+  customClosesAt: z.string().nullable().optional(),
   closed: z.boolean(),
   canVote: z.boolean(),
   viewerVoted: z.boolean(),
@@ -11375,4 +11376,13 @@ export function uploadTagCommentMediaWithProgress(commentId: string, file: File,
   const form = new FormData();
   form.set("file", normalizeMediaFile(file));
   return uploadFormWithProgress(`/tags/comments/${commentId}/media`, form, z.unknown(), onProgress);
+}
+
+/** 28/11 #2, #3: ana gönderi düzenlenirken anket güncellenir ya da kaldırılır (oy kuralları API'de). */
+export function updateContentPoll(commentId: string, input: Omit<ContentPollInput, "closesAt"> & { closesAt?: string | null }): Promise<ContentPollSummary> {
+  return requestJson(`/comments/${commentId}/poll`, contentPollSummarySchema, { auth: "user", method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function deleteContentPoll(commentId: string): Promise<{ ok: boolean }> {
+  return requestJson(`/comments/${commentId}/poll`, z.object({ ok: z.boolean() }), { auth: "user", method: "DELETE" });
 }
