@@ -21,7 +21,7 @@ export function searchTypeCounts(items: DiscoverySearch["items"]): Array<{ tab: 
 export function SearchPage() {
   const { language } = useLanguage();
   const c = language === "tr" ? {
-    eyebrow: "Konnektora Keşif", title: "Her şeyi ara", lead: "Üyeleri, ilgi alanlarını, etkinlikleri ve mekânları tek yerden bul.", search: "Ara", placeholder: "Her şeyi ara", min: "Aramak için en az iki karakter yaz.", results: "sonuçları", result: "sonuç", empty: "Eşleşen bir sonuç bulunamadı; ama dilerseniz böyle bir etiket oluşturabilirsiniz.", create: (value: string) => `“${value}” etiketini oluştur`,
+    eyebrow: "Konnektora Keşif", title: "Her şeyi ara", lead: "Üyeleri, etiketleri, etkinlikleri ve mekânları tek yerden bul.", search: "Ara", placeholder: "Her şeyi ara", min: "Aramak için en az iki karakter yaz.", results: "sonuçları", result: "sonuç", empty: "Eşleşen bir sonuç bulunamadı; ama dilerseniz böyle bir etiket oluşturabilirsiniz.", create: (value: string) => `“${value}” etiketini oluştur`,
     tabs: { all: "Tümü", tag: "Etiketler", event: "Etkinlikler", place: "Mekânlar", user: "Üyeler" } as Record<SearchTypeTab, string>, tabsLabel: "Sonuç türü",
   } : {
     eyebrow: "Konnektora Discovery", title: "Search everything", lead: "Find members, tags, events and places in one place.", search: "Search", placeholder: "Search everything", min: "Enter at least two characters to search.", results: "results", result: "results", empty: "No matching result was found, but you can create a tag with this name.", create: (value: string) => `Create “${value}” tag`,

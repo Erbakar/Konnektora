@@ -104,3 +104,11 @@
     width: 100%;
   }
 }
+
+/* 28/11 QA: masaüstünde bilet satırları tek hizada kalsın diye Biletler penceresi biraz daha geniş. */
+@media (min-width: 761px) {
+  .ticket-picker-dialog > div {
+    width: min(560px, calc(100vw - 40px));
+    max-width: min(560px, calc(100vw - 40px));
+  }
+}

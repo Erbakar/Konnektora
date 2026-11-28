@@ -15,10 +15,11 @@
 .search-type-tabs { margin: 4px 0 18px; }
 
 /* 28/11 #60: bulunamayan etiket sayfası */
-.tag-not-found { text-align: center; }
+.tag-not-found { text-align: center; margin: clamp(20px, 4vw, 40px) auto; max-width: 760px; }
 .tag-not-found h1 { overflow-wrap: anywhere; }
 .tag-not-found-suggestions { margin: 8px auto 0; max-width: 520px; text-align: left; }
 .tag-not-found-suggestions h2 { font-size: 17px; margin: 0 0 8px; }
 .tag-not-found-suggestions ul { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
 .tag-not-found-suggestions a { color: #1d6545; font-weight: 600; }
 .tag-not-found-create { margin-top: 18px; display: grid; justify-items: center; gap: 10px; }
+.tag-not-found-create .primary-action { justify-self: center; }
