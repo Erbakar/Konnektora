@@ -465,14 +465,31 @@ export class DiscoveryService {
   /** 28/11 #1: "Trend aramalar" — önce son 6 saatte, sonra son 48 saatte en çok arananlar (tekrarsız). */
   async trendingSearches(limit = 8) {
     const now = Date.now();
-    const top = (hours: number) => this.prisma.searchQueryLog.groupBy({
-      by: ["normalized"],
-      where: { createdAt: { gte: new Date(now - hours * 3_600_000) } },
-      _count: { normalized: true },
-      orderBy: [{ _count: { normalized: "desc" } }, { normalized: "asc" }],
-      take: limit,
+    // Gizlilik: bir arama ancak en az 2 farklı kişi (üye ya da ayrı ziyaretçi araması) tarafından yapıldıysa trend olur;
+    // tek bir kişinin araması başkalarına gösterilmez.
+    const rows = await this.prisma.searchQueryLog.findMany({
+      where: { createdAt: { gte: new Date(now - 48 * 3_600_000) } },
+      select: { normalized: true, userId: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 20_000,
     });
-    const [last6, last48] = await Promise.all([top(6), top(48)]);
+    const top = (hours: number) => {
+      const since = now - hours * 3_600_000;
+      const stats = new Map<string, { count: number; people: Set<string> }>();
+      rows.forEach((row, index) => {
+        if (row.createdAt.getTime() < since) return;
+        const entry = stats.get(row.normalized) ?? { count: 0, people: new Set<string>() };
+        entry.count += 1;
+        entry.people.add(row.userId ?? `guest-${index}`);
+        stats.set(row.normalized, entry);
+      });
+      return [...stats.entries()]
+        .filter(([, entry]) => entry.people.size >= 2)
+        .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+        .slice(0, limit)
+        .map(([normalized, entry]) => ({ normalized, _count: { normalized: entry.count } }));
+    };
+    const [last6, last48] = [top(6), top(48)];
     const picked: Array<{ normalized: string; count: number; window: "6h" | "48h" }> = [];
     for (const row of last6) picked.push({ normalized: row.normalized, count: row._count.normalized, window: "6h" });
     for (const row of last48) if (picked.length < limit && !picked.some((item) => item.normalized === row.normalized)) picked.push({ normalized: row.normalized, count: row._count.normalized, window: "48h" });

@@ -142,16 +142,24 @@ describe("28/11 #1 DiscoveryService.search sıralama sinyalleri", () => {
     expect(prisma.searchQueryLog.create).toHaveBeenCalledTimes(1);
   });
 
-  it("trend aramalar önce son 6 saat, sonra 48 saatten tamamlanır", async () => {
-    prisma.searchQueryLog.groupBy
-      .mockResolvedValueOnce([{ normalized: "caz", _count: { normalized: 5 } }])
-      .mockResolvedValueOnce([{ normalized: "tiyatro", _count: { normalized: 12 } }, { normalized: "caz", _count: { normalized: 9 } }, { normalized: "yoga", _count: { normalized: 3 } }]);
-    prisma.searchQueryLog.findMany.mockResolvedValue([{ normalized: "caz", query: "Caz" }, { normalized: "tiyatro", query: "Tiyatro" }]);
+  it("trend aramalar önce son 6 saat, sonra 48 saatten tamamlanır; tek kişinin araması gösterilmez", async () => {
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+    const rows = [
+      ...["u1", "u2", null].map((userId) => ({ normalized: "caz", userId, createdAt: hoursAgo(1) })),
+      ...["u1", "u2", "u3", "u4"].map((userId) => ({ normalized: "tiyatro", userId, createdAt: hoursAgo(20) })),
+      { normalized: "caz", userId: "u5", createdAt: hoursAgo(30) },
+      ...[null, null].map((userId) => ({ normalized: "yoga", userId, createdAt: hoursAgo(10) })),
+      // Tek üyenin defalarca araması trende girmez (gizlilik).
+      ...[1, 2, 3, 4, 5, 6].map(() => ({ normalized: "ozel isim", userId: "u9", createdAt: hoursAgo(2) })),
+    ];
+    prisma.searchQueryLog.findMany
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([{ normalized: "caz", query: "Caz" }, { normalized: "tiyatro", query: "Tiyatro" }]);
     const result = await service.trendingSearches();
     expect(result.items).toEqual([
-      { query: "Caz", count: 5, window: "6h" },
-      { query: "Tiyatro", count: 12, window: "48h" },
-      { query: "yoga", count: 3, window: "48h" },
+      { query: "Caz", count: 3, window: "6h" },
+      { query: "Tiyatro", count: 4, window: "48h" },
+      { query: "yoga", count: 2, window: "48h" },
     ]);
   });
 });
