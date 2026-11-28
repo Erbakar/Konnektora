@@ -1,10 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { Check, KeyRound, MailCheck, UserRound } from "lucide-react";
-import { type FormEvent, useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ServiceFeedback } from "../components/ServiceFeedback";
 import { PasswordInput } from "../components/FormInputs";
-import { acceptInvite, confirmEmail, resetPassword, setUserSession } from "../lib/api";
+import { ALREADY_MEMBER_STATE } from "../components/AlreadyMemberDialog";
+import { acceptInvite, confirmEmail, getUserSession, resetPassword, setUserSession } from "../lib/api";
 import { useLanguage } from "../lib/i18n";
 
 export function VerifyEmailPage() {
@@ -110,6 +111,10 @@ export function AcceptInvitePage() {
     mutationFn: (input: { name?: string; email?: string; password: string }) => acceptInvite({ token, ...input }),
     onSuccess: (response) => setUserSession(response)
   });
+  // 28/11 #32: davet bağlantısını giriş yapmış bir üye açarsa Akış'a yönlendirilir ve "Zaten üyesiniz" gösterilir.
+  // Yalnız sayfa açılışındaki oturum dikkate alınır; daveti bu sayfada kabul eden kişi yönlendirilmez.
+  const [signedInAtOpen] = useState(() => Boolean(getUserSession()));
+  if (signedInAtOpen) return <Navigate replace state={ALREADY_MEMBER_STATE} to="/feed" />;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

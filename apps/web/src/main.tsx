@@ -164,6 +164,9 @@ const CuratorSettingsPage = lazy(() =>
 const StorePage = lazy(() =>
   import("./pages/StorePage").then((module) => ({ default: module.StorePage })),
 );
+const CampaignsPage = lazy(() =>
+  import("./pages/CampaignsPage").then((module) => ({ default: module.CampaignsPage })),
+);
 const CuratorsPage = lazy(() =>
   import("./pages/CuratorsPage").then((module) => ({
     default: module.CuratorsPage,
@@ -303,6 +306,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: "business", element: <BusinessLandingPage /> },
+      { path: "kampanyalar", element: <CampaignsPage /> },
       { path: "for-business", element: <Navigate replace to="/business" /> },
       { path: "curators", element: <CuratorsPage /> },
       { path: "events", element: <EventsPage /> },

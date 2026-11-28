@@ -6,6 +6,7 @@ import { createHash } from "crypto";
 import { MailService } from "../mail/mail.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { SmsService } from "../sms/sms.service";
+import { recordCampaignInvites, safeCampaign } from "../campaigns/campaign-engine";
 import { ImportContactsDto, InviteContactsDto, SearchContactsDto } from "./contacts.dto";
 
 @Injectable()
@@ -208,6 +209,8 @@ export class ContactsService {
         });
       }),
     );
+    // 28/11 #31: Kampanyalar — henüz üye olmayan geçerli ve eşsiz kişilere gönderilen davetler sayılır.
+    await safeCampaign(() => recordCampaignInvites(this.prisma, userId, recipients.map((recipient) => recipient.channel === "email" ? { email: recipient.value } : { phone: recipient.value }), "contacts"));
     return { ok: true, invitedCount: recipients.length };
   }
 
