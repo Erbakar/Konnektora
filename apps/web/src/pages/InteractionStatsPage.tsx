@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { getInteractionStats, getPublicProfileById, getTagStats, getTagStatsOrigin, listEventTicketTypes, listTags, getPlaceAnalyticsReferences } from "../lib/api";
 import { analyticsSeries, fillDailySeries } from "../lib/analyticsSeries";
 import { useLanguage } from "../lib/i18n";
+import { EventCouponStats } from "../components/EventCouponStats";
 import { ChartPanel, DensityHeatmap, FunnelChart, PeriodRankedList, PeriodTotalsChart, PieWithLegend, SegmentTabs, SourceDonut, TimeSeriesChart, TitleSelect, checkinSlots, sentimentColors } from "../components/StatsCharts";
 
 type Stats = Record<string, number>;
@@ -515,6 +516,8 @@ export function InteractionStatsPage() {
       {conversions.length ? <StatsSection title={t("Dönüşüm ve etkileşim", "Conversion and engagement")} icon={<TrendingUp size={21}/>}><MetricGrid entries={conversions}/></StatsSection> : null}
       {money.length ? <StatsSection title={t("Bilet ve gelir", "Tickets and revenue")} description={t("Satış, komisyon, organizatör geliri ve iade özeti", "Sales, commission, organiser revenue and refund summary")} icon={<WalletCards size={21}/>}><MetricGrid entries={money}/></StatsSection> : null}
       {targetType === "event" ? <TicketTypeTable data={data} eventId={targetId}/> : null}
+      {/* 28/11 #41: "Satılan bilet türü" penceresinin altında "Promosyon & İndirim". */}
+      {targetType === "event" ? <EventCouponStats eventId={targetId}/> : null}
       <div className="stats-chart-grid">
         <DemographicsPanel data={data} targetType={targetType}/>
         <SourcesPanel data={data} description={["Kullanıcıların içeriği keşfettiği ve paylaştığı kanallar", "Channels where people discovered and shared this content"]} groups={sourceGroups}/>
