@@ -11376,3 +11376,50 @@ export function uploadTagCommentMediaWithProgress(commentId: string, file: File,
   form.set("file", normalizeMediaFile(file));
   return uploadFormWithProgress(`/tags/comments/${commentId}/media`, form, z.unknown(), onProgress);
 }
+
+/** 28/11 #15: sesli mesaj; ses dosyası mevcut medya deposuna yüklenir, süre ve dalga formu mesajla saklanır. */
+export function sendVoiceMessageWithProgress(recipientId: string, audio: File, options: { durationMs: number; peaks: number[]; replyToId?: string }, onProgress?: (percent: number) => void): Promise<PrivateChatMessage> {
+  const form = new FormData();
+  form.set("recipientId", recipientId);
+  form.set("body", "");
+  if (options.replyToId) form.set("replyToId", options.replyToId);
+  form.set("audioDurationMs", String(Math.round(options.durationMs)));
+  form.set("audioPeaks", JSON.stringify(options.peaks));
+  form.set("attachment", audio);
+  return uploadFormWithProgress("/me/private-messages", form, privateChatMessageSchema, onProgress);
+}
+
+/** 28/11 #15.2.5: sesli mesajı AI ile yazıya dönüştürür. */
+export function transcribeVoiceMessage(id: string): Promise<{ id: string; transcript: string }> {
+  return requestJson(`/me/private-messages/${id}/transcribe`, z.object({ id: z.string(), transcript: z.string() }), { auth: "user", method: "POST" });
+}
+
+/** 28/11 #5: mesaj düzenlemede metinle birlikte mesajın kendi medyası da kaldırılabilir. */
+export function editPrivateMessageWithMedia(id: string, input: { body: string; removeAttachment?: boolean }): Promise<PrivateChatMessage> {
+  return requestJson(`/me/private-messages/${id}`, privateChatMessageSchema, { auth: "user", method: "PATCH", body: JSON.stringify(input) });
+}
+
+/** 28/11 #43: "Paylaş" penceresinden içeriği özel mesajla gönderir. */
+export function sharePrivateMessage(recipientId: string, input: { body: string; sharedType: string; sharedId: string }): Promise<PrivateChatMessage> {
+  const form = new FormData();
+  form.set("recipientId", recipientId);
+  form.set("body", input.body);
+  form.set("sharedType", input.sharedType);
+  form.set("sharedId", input.sharedId);
+  return requestJson("/me/private-messages", privateChatMessageSchema, { auth: "user", method: "POST", body: form });
+}
+
+/**
+ * 28/11 #42: Postane'deki "Cihaz bildirimleri" kutusundan etkinleştirildiğinde "Özel mesaj" bildirimi "Kapalı" ise
+ * "Yalnız push" yapılır; başka bir değer seçiliyse dokunulmaz. Güncellenecek tercih ya da null döner.
+ */
+export function privateMessagePreferenceAfterDevicePush(preferences: NotificationPreference[]): NotificationPreference | null {
+  const current = preferences.find((item) => item.topic === "private_message");
+  return current?.channel === "none" ? { topic: "private_message", channel: "push" } : null;
+}
+export async function enablePrivateMessagePushIfOff(): Promise<boolean> {
+  const next = privateMessagePreferenceAfterDevicePush(await getNotificationPreferences());
+  if (!next) return false;
+  await updateNotificationPreferences([next]);
+  return true;
+}

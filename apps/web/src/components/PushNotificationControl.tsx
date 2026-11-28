@@ -37,9 +37,11 @@ type PushNotificationControlProps = {
   description?: string;
   enableLabel?: string;
   className?: string;
+  /** 28/11 #42: bu kutudan etkinleştirme başarılı olunca çağrılır; dönen metin başarı mesajına eklenir. */
+  onEnabled?: () => Promise<string | void> | string | void;
 };
 
-export function PushNotificationControl({ variant = "settings", title, description, enableLabel, className }: PushNotificationControlProps = {}) {
+export function PushNotificationControl({ variant = "settings", title, description, enableLabel, className, onEnabled }: PushNotificationControlProps = {}) {
   const { language } = useLanguage();
   const t = (tr: string, en: string) => language === "tr" ? tr : en;
   const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -73,7 +75,8 @@ export function PushNotificationControl({ variant = "settings", title, descripti
       if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) throw new Error(t("Push aboneliği oluşturulamadı.", "The push subscription could not be created."));
       await registerPushSubscription({ endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth });
       setEnabled(true);
-      setMessage(t("Push bildirimleri bu cihazda etkin.", "Push notifications are enabled on this device."));
+      const extra = await Promise.resolve(onEnabled?.()).catch(() => undefined);
+      setMessage(`${t("Push bildirimleri bu cihazda etkin.", "Push notifications are enabled on this device.")}${extra ? ` ${extra}` : ""}`);
     },
     onError: (error) =>
       setMessage(

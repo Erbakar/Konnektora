@@ -1459,6 +1459,13 @@ model PrivateMessage {
   attachmentType String?   @map("attachment_type")
   attachmentName String?   @map("attachment_name")
   attachmentSize Int?      @map("attachment_size")
+  /// 28/11 #15: sesli mesaj süresi (ms), dalga formu tepe değerleri (0–1 arası sayı dizisi) ve AI yazıya dökümü.
+  attachmentDurationMs Int? @map("attachment_duration_ms")
+  attachmentPeaks      Json? @map("attachment_peaks")
+  transcript           String? @map("transcript")
+  /// 28/11 #43: Paylaş penceresinden özel mesajla paylaşılan içerik (event, place, tag, user, event_post, place_post, tag_post, social_post).
+  sharedContentType    String? @map("shared_content_type")
+  sharedContentId      String? @map("shared_content_id")
   status         String    @default("active")
   readAt         DateTime? @map("read_at")
   editedAt       DateTime? @map("edited_at")
