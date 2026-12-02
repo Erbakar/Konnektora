@@ -1,4 +1,4 @@
-import { pollSummaries, votePoll, createPoll } from "./polls";
+import { pollSummaries, votePoll, createPoll, planPollOptionUpdate, votersOverLimit, updatePoll, deletePoll } from "./polls";
 import { formatNotificationDateTime } from "../notifications/activity-events";
 
 const future = new Date(Date.now() + 86400000);
@@ -51,6 +51,53 @@ describe("07/11 #21 içerik anketleri", () => {
     const prisma = db();
     prisma.contentComment.findUnique.mockResolvedValue({ id: "c1", authorId: "owner", status: "active", parentId: null, targetType: "event", targetId: "e1", poll: null });
     await expect(createPoll(prisma as never, "c1", { question: "Soru?", options: ["A", "B"] }, { id: "başkası" } as never)).rejects.toThrow("ileti sahibi");
+  });
+});
+
+describe("28/11 #2, #3 anket düzenleme", () => {
+  const existing = [
+    { id: "o1", label: "Cuma", isOpenAnswer: false },
+    { id: "o2", label: "Cumartesi", isOpenAnswer: false },
+    { id: "o3", label: "Pazar", isOpenAnswer: false },
+    { id: "x1", label: "Pazartesi akşamı", isOpenAnswer: true },
+  ];
+
+  it("metni aynı kalan seçeneği oylarıyla korur, değişeni siler, yeniyi ekler; açık uçlu cevaplar kalır", () => {
+    const plan = planPollOptionUpdate(existing, ["  cumartesi ", "Pazar öğlen", "Cuma"]);
+    expect(plan.keep).toEqual([{ id: "o2", label: "cumartesi", sortOrder: 0 }, { id: "o1", label: "Cuma", sortOrder: 2 }]);
+    expect(plan.create).toEqual([{ label: "Pazar öğlen", sortOrder: 1 }]);
+    expect(plan.remove).toEqual(["o3"]);
+    expect(plan.openAnswers).toEqual([{ id: "x1", sortOrder: 3 }]);
+  });
+
+  it("yeni seçim sınırını aşan kullanıcıların oyları sıfırlanır; kaldırılan seçenekteki oylar sayılmaz", () => {
+    const votes = [{ userId: "u1", optionId: "o1" }, { userId: "u1", optionId: "o2" }, { userId: "u2", optionId: "o1" }, { userId: "u3", optionId: "o3" }, { userId: "u3", optionId: "o1" }];
+    expect(votersOverLimit(votes, 1)).toEqual(["u1", "u3"]);
+    expect(votersOverLimit(votes, 1, ["o3"])).toEqual(["u1"]);
+    expect(votersOverLimit(votes, 2)).toEqual([]);
+  });
+
+  function editDb() {
+    const tx = { contentPoll: { update: jest.fn() }, contentPollOption: { deleteMany: jest.fn(), update: jest.fn(), createMany: jest.fn() }, contentPollVote: { deleteMany: jest.fn() } };
+    const prisma = db();
+    const comment = { id: "c1", authorId: "owner", status: "active", poll: { id: "p1", closesAt: null, options: existing, votes: [{ userId: "u1", optionId: "o1" }, { userId: "u1", optionId: "o2" }] } };
+    return Object.assign(prisma, { tx, contentComment: { findUnique: jest.fn().mockResolvedValue(comment) }, $transaction: jest.fn(async (fn: (client: unknown) => unknown) => fn(tx)) });
+  }
+
+  it("anketi yalnız ileti sahibi düzenler; tek seçime geçince fazla oylar sıfırlanır", async () => {
+    await expect(updatePoll(editDb() as never, "c1", { question: "Hangi gün?", options: ["Cuma", "Cumartesi"] }, { id: "başkası" } as never)).rejects.toThrow("ileti sahibi");
+    const prisma = editDb();
+    await updatePoll(prisma as never, "c1", { question: "Hangi gün olsun?", options: ["Cuma", "Cumartesi", "Pazar"], allowMultiple: false }, { id: "owner" } as never);
+    expect(prisma.tx.contentPoll.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "p1" }, data: expect.objectContaining({ question: "Hangi gün olsun?", allowMultiple: false, maxChoices: 1 }) }));
+    expect(prisma.tx.contentPollOption.createMany).not.toHaveBeenCalled();
+    expect(prisma.tx.contentPollVote.deleteMany).toHaveBeenCalledWith({ where: { pollId: "p1", userId: { in: ["u1"] } } });
+  });
+
+  it("anket silinebilir", async () => {
+    const prisma = editDb();
+    Object.assign(prisma.contentPoll, { delete: jest.fn() });
+    await expect(deletePoll(prisma as never, "c1", { id: "owner" } as never)).resolves.toEqual({ ok: true });
+    expect((prisma.contentPoll as any).delete).toHaveBeenCalledWith({ where: { id: "p1" } });
   });
 });
 

@@ -45,7 +45,6 @@ import {
   removeBlock,
   deleteConversation,
   deletePrivateMessage,
-  editPrivateMessage,
   getMessagingPermission,
   getTyping,
   getUserSession,
@@ -55,7 +54,6 @@ import {
   listMemberSuggestions,
   markConversationRead,
   resolveMediaUrl,
-  searchDiscovery,
   searchPrivateMessages,
   sendPrivateMessage,
   sendPrivateMessageWithProgress,
@@ -66,6 +64,11 @@ import {
 import { useLanguage } from "../lib/i18n";
 import { MediaPicker, type MediaPickerHandle } from "../components/MediaPicker";
 import { MediaAlbum } from "../components/MediaAlbum";
+import { RecipientPicker } from "../components/RecipientPicker";
+import { SharedContentCard } from "../components/SharedContentCard";
+import { VoiceMessagePlayer, VoiceMicButton, VoiceRecorderPanel, useVoiceRecorder } from "../components/VoiceMessage";
+import { editPrivateMessageWithMedia, enablePrivateMessagePushIfOff, sendVoiceMessageWithProgress } from "../lib/api";
+import { isVoiceAttachment } from "../lib/voiceMessage";
 
 const emojis = ["❤️", "👍", "😂", "😮", "😢", "🎉"];
 
@@ -77,8 +80,6 @@ export function MessagesPage() {
   const client = useQueryClient();
   const peerId = params.get("peer") ?? "";
   const [query, setQuery] = useState("");
-  const [recipientQuery, setRecipientQuery] = useState("");
-  const [recipientFocused, setRecipientFocused] = useState(false);
   const conversations = useQuery({
     queryKey: ["conversations", user?.id],
     queryFn: listConversations,
@@ -113,11 +114,6 @@ export function MessagesPage() {
     queryKey: ["message-search", query],
     queryFn: () => searchPrivateMessages(query),
     enabled: query.trim().length >= 2,
-  });
-  const recipientResults = useQuery({
-    queryKey: ["message-recipient-search", recipientQuery],
-    queryFn: () => searchDiscovery(recipientQuery),
-    enabled: recipientQuery.trim().length >= 2,
   });
   const directPeer = useQuery({ queryKey: ["message-peer", peerId, user?.id], queryFn: () => getPublicProfileById(peerId), enabled: Boolean(user && peerId) });
   const refresh = () => {
@@ -178,7 +174,7 @@ export function MessagesPage() {
             <span>{conversations.data?.totalUnread ?? 0} {t("okunmamış", "unread")}</span>
           </div>
           {/* 23/11 #62.1: "Yeni konuşma" alanı yerine başlığın sağında "+ yeni mesaj" */}
-          <button className="text-button new-message-link" onClick={() => { setNewOpen((open) => !open); setRecipientQuery(""); }} type="button"><Plus size={15}/>{t("yeni mesaj", "new message")}</button>
+          <button className="text-button new-message-link" onClick={() => setNewOpen((open) => !open)} type="button"><Plus size={15}/>{t("yeni mesaj", "new message")}</button>
         </div>
         <div className="message-search">
           <Search size={17} />
@@ -209,7 +205,8 @@ export function MessagesPage() {
                 <span className="message-result-avatar">
                   {item.peer?.avatarUrl ? <img alt="" src={resolveMediaUrl(item.peer.avatarUrl)} /> : item.peer?.name?.[0] ?? "?"}
                 </span>
-                <span><strong>{item.peer?.name}</strong><small>{item.body}</small></span>
+                {/* 28/11 #19: "@kullanıcı adı (Ad Soyad / Marka)"; ad yalnız izleyicinin görme yetkisi varsa gelir. */}
+                <span><strong>{item.peer ? messageSearchTitle(item.peer) : ""}</strong><small>{messagePreview(item, language)}</small></span>
               </button>
             ))}
             {!searchResults.isLoading && !searchResults.data?.length ? (
@@ -218,63 +215,12 @@ export function MessagesPage() {
           </div>
         ) : (
           <>
-            {newOpen ? <label className="new-conversation-field">
-              {t("Kime", "To")}
-              <input
-                autoFocus
-                value={recipientQuery}
-                onFocus={() => setRecipientFocused(true)}
-                onBlur={() =>
-                  window.setTimeout(() => setRecipientFocused(false), 150)
-                }
-                onChange={(event) => setRecipientQuery(event.target.value)}
-                placeholder={t("Kullanıcı adı veya ad soyad yazarak seç", "Type a username or full name to select")}
-              />
-            </label> : null}
-            {newOpen && recipientQuery.trim().length >= 2 ? (
-              <div className="message-search-results">
-                {recipientResults.data?.items
-                  .filter((item) => item.kind === "user")
-                  .map((item) => (
-                    <button
-                      className="message-user-result"
-                      key={item.id}
-                      onClick={() => {
-                        setParams({ peer: item.id });
-                        setRecipientQuery("");
-                        setNewOpen(false);
-                      }}
-                    >
-                      <span className="message-result-avatar">
-                        {item.imageUrl ? <img alt="" src={resolveMediaUrl(item.imageUrl)} /> : item.title[0]}
-                      </span>
-                      <span><strong>{item.title}</strong><small>{item.subtitle}</small></span>
-                    </button>
-                  ))}
-                {!recipientResults.isLoading &&
-                !recipientResults.data?.items.some(
-                  (item) => item.kind === "user",
-                ) ? (
-                  <small>{t("Kullanıcı bulunamadı.", "No member found.")}</small>
-                ) : null}
-              </div>
-            ) : newOpen && (recipientFocused || !recipientQuery) ? (
-              <div className="message-search-results">
-                <small>{t("Takip ettiklerin", "People you follow")}</small>
-                {newRecipients.slice(0, 8).map((member) => (
-                  <button
-                    className="message-user-result"
-                    key={member.id}
-                    onClick={() => { setParams({ peer: member.id }); setNewOpen(false); }}
-                  >
-                    <span className="message-result-avatar">
-                      {member.avatarUrl ? <img alt="" src={resolveMediaUrl(member.avatarUrl)} /> : member.name[0]}
-                    </span>
-                    <span><strong>{member.username ? `@${member.username}` : member.name}</strong></span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
+            {/* 28/11 #43.3.1: alıcı alanı Paylaş penceresiyle ortak bileşendir. */}
+            {newOpen ? <RecipientPicker
+              language={language}
+              onSelect={(member) => { setParams({ peer: member.id }); setNewOpen(false); }}
+              suggestions={newRecipients}
+            /> : null}
             <div className="conversation-list">
               {list.map((conversation) => (
                 <div className={`conversation-card-wrap${conversation.preference?.pinned ? " is-pinned" : ""}`} key={conversation.peer.id}>
@@ -302,7 +248,7 @@ export function MessagesPage() {
                       ) : null}
                     </strong>
                     <small>
-                      <span className="conversation-last">{conversation.lastMessage.attachmentUrl ? "📎 " : ""}{conversation.lastMessage.body}</span>
+                      <span className="conversation-last">{messagePreview(conversation.lastMessage, language)}</span>
                       {/* 23/11 #62.9: son mesajın ne zaman gönderildiği (1d, 3s, 4g, 3h…) */}
                       <span className="conversation-ago"> - {relativeAgo(conversation.lastMessage.createdAt, language)}</span>
                     </small>
@@ -358,11 +304,18 @@ export function MessagesPage() {
 
 function MessagesPushBanner({ className, language }: { className: string; language: string }) {
   const t = (tr: string, en: string) => (language === "tr" ? tr : en);
+  const client = useQueryClient();
   return (
     <PushNotificationControl
       className={className}
       description={t("Diğer üyelerden mesaj geldiğinde gerçek zamanlı bildirim almayı bu cihazda etkinleştir.", "Enable real-time notifications on this device when other members message you.")}
       enableLabel={t("Bu cihazda etkinleştir", "Enable on this device")}
+      // 28/11 #42: "Özel mesaj" bildirimi "Kapalı" ise "Yalnız push" yapılır; başka bir seçim değiştirilmez.
+      onEnabled={async () => {
+        if (!await enablePrivateMessagePushIfOff()) return;
+        void client.invalidateQueries({ queryKey: ["notification-preferences"] });
+        return t("Özel mesaj bildirim ayarın \u201cYalnız push\u201d olarak güncellendi.", "Your private message notification setting was changed to \u201cPush only\u201d.");
+      }}
       title={t("Cihaz bildirimleri", "Device notifications")}
       variant="banner"
     />
@@ -403,6 +356,12 @@ function MessageThread({
   const messagingClosed = permission.data?.canMessage === false;
   const [replyTo, setReplyTo] = useState<PrivateChatMessage | null>(null);
   const [editing, setEditing] = useState<PrivateChatMessage | null>(null);
+  // 28/11 #5: düzenlenen mesajın medyaları yazma alanında yükleme önizlemesi gibi listelenir; kaldırılanlar kaydedince silinir.
+  const [editingMedia, setEditingMedia] = useState<PrivateChatMessage[]>([]);
+  const [removedMedia, setRemovedMedia] = useState<ReadonlySet<string>>(new Set());
+  const keptMedia = editingMedia.filter((item) => !removedMedia.has(item.id));
+  const voice = useVoiceRecorder(language);
+  const [voiceProgress, setVoiceProgress] = useState<number | null>(null);
   const body = editing ? editBody : draft;
   const setBody = editing ? setEditBody : setDraft;
   const [attachments, setAttachmentState] = useState<File[]>([]);
@@ -424,7 +383,7 @@ function MessageThread({
   const groupedMessages = useMemo(() => messages.reduce<Array<{ message: PrivateChatMessage; attachments: PrivateChatMessage[] }>>((groups, message) => {
     const previous = groups.at(-1);
     const previousMessage = previous?.attachments.at(-1) ?? previous?.message;
-    const isMediaOnly = (item: PrivateChatMessage | undefined) => Boolean(item?.attachmentUrl && ["", "Medya", "Media"].includes(item.body.trim()));
+    const isMediaOnly = (item: PrivateChatMessage | undefined) => Boolean(item?.attachmentUrl && !isVoiceAttachment(item.attachmentType) && !item.sharedContentId && ["", "Medya", "Media"].includes(item.body.trim()));
     const sameUploadBatch = Boolean(
       previousMessage &&
       isMediaOnly(message) &&
@@ -462,13 +421,40 @@ function MessageThread({
     },
   });
   const edit = useMutation({
-    mutationFn: () => editPrivateMessage(editing!.id, body),
+    mutationFn: async () => {
+      const target = editing!;
+      const removeOwn = removedMedia.has(target.id);
+      for (const item of editingMedia) if (item.id !== target.id && removedMedia.has(item.id)) await deletePrivateMessage(item.id);
+      // Kendi medyası kaldırılan ve metni boş kalan mesaj tümüyle silinir; diğer medyalar konuşmada kalır.
+      if (removeOwn && !body.trim()) return deletePrivateMessage(target.id);
+      return editPrivateMessageWithMedia(target.id, { body, removeAttachment: removeOwn || undefined });
+    },
     onSuccess: () => {
       setEditBody("");
       setEditing(null);
+      setEditingMedia([]);
+      setRemovedMedia(new Set());
       onChanged();
     },
+    onError: () => onChanged(),
   });
+  const sendVoice = useMutation({
+    mutationFn: (recording: { file: File; durationMs: number; peaks: number[] }) => sendVoiceMessageWithProgress(peer.id, recording.file, { durationMs: recording.durationMs, peaks: recording.peaks, replyToId: replyTo?.id }, setVoiceProgress),
+    onSuccess: () => {
+      voice.discard();
+      setReplyTo(null);
+      stickToBottom.current = true;
+      onChanged();
+    },
+    onSettled: () => setVoiceProgress(null),
+    onError: () => { void permission.refetch(); },
+  });
+  const cancelEdit = () => {
+    setEditBody("");
+    setEditing(null);
+    setEditingMedia([]);
+    setRemovedMedia(new Set());
+  };
   const remove = useMutation({
     mutationFn: deletePrivateMessage,
     onSuccess: onChanged,
@@ -546,8 +532,13 @@ function MessageThread({
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (messagingClosed || (!body.trim() && !attachments.length)) return;
-    if (editing) edit.mutate();
+    if (messagingClosed) return;
+    if (editing) {
+      if (!body.trim() && !keptMedia.length && !editing.sharedContentId) return;
+      edit.mutate();
+      return;
+    }
+    if (!body.trim() && !attachments.length) return;
     else send.mutate();
   }
   return (
@@ -650,12 +641,20 @@ function MessageThread({
             language={language}
             onReply={() => {
               setReplyTo(message);
-              setEditing(null);
+              cancelEdit();
             }}
-            onEdit={() => {
+            onEdit={isVoiceAttachment(message.attachmentType) ? undefined : () => {
+              voice.discard();
               setEditing(message);
               setReplyTo(null);
-              setEditBody(message.body);
+              setEditBody(message.attachmentUrl && ["", "Medya", "Media"].includes(message.body.trim()) ? "" : message.body);
+              setEditingMedia(messageAttachments);
+              setRemovedMedia(new Set());
+              // 28/11 #5: düzenle'ye basınca mesaj yazma kutusuna kaydırılır ve kutu odaklanır.
+              window.requestAnimationFrame(() => {
+                textRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                textRef.current?.focus({ preventScroll: true });
+              });
             }}
             onDelete={() =>
               window.confirm(t("Mesaj silinsin mi?", "Delete this message?")) && remove.mutate(message.id)
@@ -685,7 +684,7 @@ function MessageThread({
                   <strong>
                     {replyTo.senderId === currentUserId ? t("Sen", "You") : peer.name}
                   </strong>
-                  {replyTo.body}
+                  {messagePreview(replyTo, language)}
                 </span>
               </>
             ) : (
@@ -693,40 +692,62 @@ function MessageThread({
                 <Edit3 size={15} />
                 <span>
                   <strong>{t("Mesajı düzenle", "Edit message")}</strong>
-                  {editing?.body}
+                  {editing && messagePreview(editing, language)}
                 </span>
               </>
             )}
           </div>
           <button
+            aria-label={t("Vazgeç", "Cancel")}
             onClick={() => {
               setReplyTo(null);
-              if (editing) setEditBody("");
-              setEditing(null);
+              if (editing) cancelEdit();
             }}
+            type="button"
           >
             <X size={17} />
           </button>
         </div>
       ) : null}
-      <MediaPicker ref={pickerRef} disabled={messagingClosed || Boolean(editing)} files={attachments} language={language} onChange={setAttachments} progress={uploadProgress} uploading={send.isPending}/>
+      <MediaPicker ref={pickerRef} disabled={messagingClosed || Boolean(editing) || voice.active} files={attachments} language={language} onChange={setAttachments} progress={uploadProgress} uploading={send.isPending}/>
+      {editing && editingMedia.length ? (
+        <div className="media-picker message-edit-media" aria-label={t(`Mesajın medyaları (${keptMedia.length})`, `Message media (${keptMedia.length})`)}>
+          {keptMedia.map((item) => (
+            <div className="media-picker-item" key={item.id}>
+              {item.attachmentType?.startsWith("video/") ? <video muted playsInline preload="metadata" src={resolveMediaUrl(item.attachmentUrl!)}/> : item.attachmentType?.startsWith("image/") ? <img alt={item.attachmentName ?? ""} src={resolveMediaUrl(item.attachmentUrl!)}/> : <span className="message-edit-file"><File size={22}/>{item.attachmentName ?? t("Dosya", "File")}</span>}
+              <button aria-label={t(`${item.attachmentName ?? "Medya"} dosyasını kaldır`, `Remove ${item.attachmentName ?? "media"}`)} className="media-picker-remove" disabled={edit.isPending} onClick={() => setRemovedMedia((current) => new Set([...current, item.id]))} title={t("Kaldır", "Remove")} type="button"><Trash2 size={15}/></button>
+            </div>
+          ))}
+          {!keptMedia.length ? <small className="form-help">{t("Tüm medyalar kaldırılacak. Kaydetmek için Gönder'e basın.", "All media will be removed. Press Send to save.")}</small> : null}
+        </div>
+      ) : null}
       {/* 26/11 #62.11 test dönüşü: gönderim neden durduysa (tür, boyut, bağlantı…) kullanıcı görür. */}
       {send.isError || edit.isError ? <p className="form-error" role="alert">{t("Gönderim tamamlanamadı.", "Sending could not finish.")} {(send.error ?? edit.error) instanceof Error && (send.error ?? edit.error)!.message ? `${(send.error ?? edit.error)!.message} ` : ""}{attachments.length ? t("Gönderilen mesajları kontrol edip kalan dosyalarla yeniden deneyin.", "Check sent messages and retry the remaining files.") : ""}</p> : null}
+      {voice.error ? <p className="form-error" role="alert">{voice.error}</p> : null}
+      {sendVoice.isError ? <p className="form-error" role="alert">{t("Sesli mesaj gönderilemedi.", "The voice message could not be sent.")} {sendVoice.error instanceof Error ? sendVoice.error.message : ""}</p> : null}
       {messagingClosed ? <p className="message-closed-notice" role="status"><Ban aria-hidden="true" size={17}/>{t("Bu kullanıcı özel mesaj almak istemiyor.", "This member does not want to receive private messages.")}</p> : null}
-      <form aria-disabled={messagingClosed || undefined} className={`message-composer advanced-composer${messagingClosed ? " is-closed" : ""}`} onSubmit={submit}>
-        <textarea
-          ref={textRef}
-          aria-label={t("Mesaj", "Message")}
-          value={body}
-          onChange={(event) => type(event.target.value)}
-          maxLength={5000}
-          disabled={messagingClosed}
-          placeholder={t("Bir mesaj yaz…", "Write a message…")}
-          rows={3}
-        />
+      <form aria-disabled={messagingClosed || undefined} className={`message-composer advanced-composer${messagingClosed ? " is-closed" : ""}${voice.active ? " is-voice-active" : ""}`} onSubmit={submit}>
+        {/* 28/11 #15: kayıt/önizleme sürerken yazma kutusunun yerini ses kaydedici alır; mikrofon kutunun sağındadır. */}
+        {voice.active ? (
+          <VoiceRecorderPanel language={language} onSend={(recording) => sendVoice.mutate(recording)} progress={voiceProgress} recorder={voice} sending={sendVoice.isPending}/>
+        ) : (
+          <div className="message-composer-input">
+            <textarea
+              ref={textRef}
+              aria-label={t("Mesaj", "Message")}
+              value={body}
+              onChange={(event) => type(event.target.value)}
+              maxLength={5000}
+              disabled={messagingClosed}
+              placeholder={t("Bir mesaj yaz…", "Write a message…")}
+              rows={3}
+            />
+            <VoiceMicButton disabled={messagingClosed || Boolean(editing)} language={language} onClick={() => { sendVoice.reset(); void voice.start(); }} pending={voice.status === "requesting"}/>
+          </div>
+        )}
         <button
           className="primary-action"
-          disabled={send.isPending || edit.isPending || messagingClosed}
+          disabled={send.isPending || edit.isPending || messagingClosed || voice.active}
         >
           <Send size={18} />
           {/* 26/11 #105: yükleme/gönderim sürdükçe etiket "Gönderiliyor…" olur. */}
@@ -736,7 +757,7 @@ function MessageThread({
           className="message-media-action"
           type="button"
           aria-label={t("Fotoğraf/video ekle", "Add photo/video")}
-          disabled={messagingClosed || Boolean(editing)}
+          disabled={messagingClosed || Boolean(editing) || voice.active}
           title={t("Fotoğraf/video ekle", "Add photo/video")}
           onClick={() => pickerRef.current?.open()}
         >
@@ -776,12 +797,13 @@ function MessageBubble({
   currentUserId: string;
   language: "tr" | "en";
   onReply: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onDelete: () => void;
   onReact: (emoji: string) => void;
 }) {
   const t = (tr: string, en: string) => language === "tr" ? tr : en;
   const [actions, setActions] = useState(false);
+  const voiceMessage = message.status === "active" && message.attachmentUrl && isVoiceAttachment(message.attachmentType);
   const [reportOpen, setReportOpen] = useState(false);
   const grouped = useMemo(
     () =>
@@ -815,7 +837,7 @@ function MessageBubble({
           ) : null}
           {mine && message.status === "active" ? (
             <>
-              {Date.now() - new Date(message.createdAt).getTime() < 30 * 60_000 ? <button onClick={onEdit} title={t("Düzenle", "Edit")}>
+              {onEdit && Date.now() - new Date(message.createdAt).getTime() < 30 * 60_000 ? <button onClick={onEdit} title={t("Düzenle", "Edit")}>
                 <Edit3 size={14} />
               </button> : null}
               <button onClick={onDelete} title={t("Sil", "Delete")}>
@@ -845,13 +867,17 @@ function MessageBubble({
             {message.replyTo.body}
           </div>
         ) : null}
-        {!(message.attachmentUrl && ["", "Medya", "Media"].includes(message.body.trim())) ? <p className={message.status === "deleted" ? "deleted-message" : ""}>
+        {message.body.trim() && !(message.attachmentUrl && ["Medya", "Media"].includes(message.body.trim())) ? <p className={message.status === "deleted" ? "deleted-message" : ""}>
           <RichText hideEmbeddableUrls text={message.body} />
           {message.status === "active" ? <EmbeddedMedia text={message.body}/> : null}
         </p> : null}
+        {/* 28/11 #15.2: sesli mesaj balonu */}
+        {voiceMessage ? <VoiceMessagePlayer durationMs={message.attachmentDurationMs} language={language} messageId={message.id} mine={mine} peaks={message.attachmentPeaks} transcript={message.transcript} url={message.attachmentUrl!}/> : null}
+        {/* 28/11 #43.4: paylaşılan içerik, kullanıcının mesajının altında girintili kart olarak */}
+        {message.status === "active" && message.sharedContent ? <SharedContentCard content={message.sharedContent} language={language}/> : null}
         {/* 23/11 #62.11.4–5: gönderilen medyalar etkinlik gönderilerindeki albüm görünümünde; dokununca medya lightbox'ı açılır */}
         {attachments.some((attachment) => attachment.attachmentType?.startsWith("image/") || attachment.attachmentType?.startsWith("video/")) ? <MediaAlbum items={attachments.filter((attachment) => attachment.attachmentType?.startsWith("image/") || attachment.attachmentType?.startsWith("video/")).map((attachment) => ({ id: attachment.id, url: attachment.attachmentUrl!, type: attachment.attachmentType!.startsWith("video/") ? "video" : "image" }))}/> : null}
-        {attachments.filter((attachment) => !(attachment.attachmentType?.startsWith("image/") || attachment.attachmentType?.startsWith("video/"))).map((attachment) => <a className="message-file" href={resolveMediaUrl(attachment.attachmentUrl!)} key={attachment.id} rel="noreferrer" target="_blank"><File size={18}/><span>{attachment.attachmentName ?? t("Dosya", "File")}<small>{attachment.attachmentSize ? `${Math.ceil(attachment.attachmentSize / 1024)} KB` : ""}</small></span></a>)}
+        {attachments.filter((attachment) => !(attachment.attachmentType?.startsWith("image/") || attachment.attachmentType?.startsWith("video/") || isVoiceAttachment(attachment.attachmentType))).map((attachment) => <a className="message-file" href={resolveMediaUrl(attachment.attachmentUrl!)} key={attachment.id} rel="noreferrer" target="_blank"><File size={18}/><span>{attachment.attachmentName ?? t("Dosya", "File")}<small>{attachment.attachmentSize ? `${Math.ceil(attachment.attachmentSize / 1024)} KB` : ""}</small></span></a>)}
         <footer>
           <time>
             {new Intl.DateTimeFormat(language === "tr" ? "tr-TR" : "en-GB", {
@@ -891,6 +917,20 @@ function MessageBubble({
       />
     </>
   );
+}
+
+/** 28/11 #19: mesaj aramasında sonuç başlığı "@kullanıcı adı (Ad Soyad / Marka)". */
+export function messageSearchTitle(peer: { name: string; username?: string | null }) {
+  if (!peer.username) return peer.name;
+  return peer.name && peer.name !== peer.username ? `@${peer.username} (${peer.name})` : `@${peer.username}`;
+}
+
+/** Konuşma kartı / arama sonucu / düzenleme özeti için mesajın kısa metni. */
+export function messagePreview(message: Pick<PrivateChatMessage, "body" | "attachmentUrl" | "attachmentType" | "sharedContentId">, language: "tr" | "en") {
+  const body = message.body.trim();
+  if (message.attachmentUrl && isVoiceAttachment(message.attachmentType)) return language === "tr" ? "🎤 Sesli mesaj" : "🎤 Voice message";
+  if (message.sharedContentId && !body) return language === "tr" ? "↪ Bir içerik paylaştı" : "↪ Shared content";
+  return `${message.attachmentUrl ? "📎 " : ""}${body}`;
 }
 
 /** 23/11 #62.9: "1d" (dakika), "3s" (saat), "4g" (gün), "3h" (hafta) */

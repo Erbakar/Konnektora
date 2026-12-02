@@ -1,5 +1,6 @@
 import { Play } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getUserSession, reportBrokenEmbed } from "../lib/api";
 import { useLanguage } from "../lib/i18n";
 
 function youtubeId(value: string) {
@@ -27,7 +28,20 @@ export function youtubeEmbedUrl(id: string) {
   return `https://www.youtube.com/embed/${id}?${params}`;
 }
 
-export function EmbeddedMedia({ text }: { text: string }) {
+/** 28/11 #55: aynı oturumda her gönderi bağlantısı en fazla bir kez bildirilir. */
+const reportedEmbeds = new Set<string>();
+function reportBroken(commentId: string | undefined, url: string) {
+  const key = `${commentId}|${url}`;
+  try {
+    if (!commentId || reportedEmbeds.has(key) || !getUserSession()) return;
+    reportedEmbeds.add(key);
+    void reportBrokenEmbed({ commentId, url }).catch(() => undefined);
+  } catch {
+    // Bildirim isteğe bağlıdır; oynatıcıyı hiçbir koşulda bozmaz.
+  }
+}
+
+export function EmbeddedMedia({ text, report }: { text: string; /** 28/11 #55: gönderi kimliği verilirse yüklenemeyen gömme sunucuya bildirilir. */ report?: { commentId: string } }) {
   const { language } = useLanguage();
   const t = (tr: string, en: string) => language === "tr" ? tr : en;
   const [playing, setPlaying] = useState(false);
@@ -35,7 +49,7 @@ export function EmbeddedMedia({ text }: { text: string }) {
   const youtube = urls.map((url) => ({ url, id: youtubeId(url) })).find((item) => item.id);
   const soundcloud = urls.find((url) => /soundcloud\.com\//i.test(url));
   const sourceUrl = youtube?.url ?? soundcloud;
-  const { title: sourceTitle, soundcloudPlayerUrl } = useEmbedMetadata(sourceUrl, youtube ? t("YouTube videosu", "YouTube video") : t("SoundCloud kaydı", "SoundCloud recording"));
+  const { title: sourceTitle, soundcloudPlayerUrl } = useEmbedMetadata(sourceUrl, youtube ? t("YouTube videosu", "YouTube video") : t("SoundCloud kaydı", "SoundCloud recording"), report ? (url) => reportBroken(report.commentId, url) : undefined);
   if (youtube) return <div className="embedded-media"><a href={youtube.url} rel="noreferrer" target="_blank">{sourceTitle}</a>{playing ? <iframe allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" src={youtubeEmbedUrl(youtube.id!)} title={sourceTitle}/> : <button className="youtube-preview" onClick={() => setPlaying(true)} type="button"><img alt={t(`${sourceTitle} önizlemesi`, `${sourceTitle} preview`)} src={`https://i.ytimg.com/vi/${youtube.id}/hqdefault.jpg`}/><span><Play fill="currentColor" size={25}/></span></button>}</div>;
   if (soundcloud) return <div className="embedded-media embedded-audio"><a href={soundcloud} rel="noreferrer" target="_blank">{sourceTitle}</a>{soundcloudPlayerUrl ? <iframe allow="autoplay" loading="lazy" src={soundcloudPlayerUrl} title={sourceTitle}/> : null}</div>;
   return null;
@@ -51,7 +65,9 @@ function playerUrlFromOembed(html: string | undefined) {
   return src && /^https:\/\/w\.soundcloud\.com\/player\//i.test(src) ? src : undefined;
 }
 
-function useEmbedMetadata(url: string | undefined, fallback: string) {
+function useEmbedMetadata(url: string | undefined, fallback: string, onBroken?: (url: string) => void) {
+  const brokenRef = useRef(onBroken);
+  brokenRef.current = onBroken;
   const [title, setTitle] = useState(fallback);
   const [soundcloudPlayerUrl, setSoundcloudPlayerUrl] = useState(() => directSoundcloudPlayerUrl(url));
   useEffect(() => {
@@ -63,7 +79,12 @@ function useEmbedMetadata(url: string | undefined, fallback: string) {
       ? `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`
       : `https://soundcloud.com/oembed?format=json&url=${encodeURIComponent(url)}`;
     const controller = new AbortController();
-    void fetch(endpoint, { signal: controller.signal }).then((response) => response.ok ? response.json() as Promise<{ title?: string; html?: string }> : Promise.reject()).then((data) => {
+    void fetch(endpoint, { signal: controller.signal }).then((response) => {
+      if (response.ok) return response.json() as Promise<{ title?: string; html?: string }>;
+      // 28/11 #55: kaldırılmış / gizli / geçersiz bağlantı (oEmbed 400, 401, 403, 404) sunucuya bildirilir.
+      if ([400, 401, 403, 404].includes(response.status)) brokenRef.current?.(url);
+      return Promise.reject();
+    }).then((data) => {
       if (data.title?.trim()) setTitle(data.title.trim());
       if (!isYoutube) setSoundcloudPlayerUrl(playerUrlFromOembed(data.html) ?? directSoundcloudPlayerUrl(url));
     }).catch(() => undefined);

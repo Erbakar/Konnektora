@@ -620,6 +620,10 @@ export const publicProfileSchema = z.object({
     }),
   ),
   interests: z.array(publicProfileInterestSchema),
+  // 28/11 #27: profile eklenmemiş, yalnız gönderi yazılmış etiketler (duygu yok).
+  postedTags: z.array(z.object({ tag: tagSchema, commentCount: z.number().int().nonnegative(), lastActivityAt: z.string().datetime().or(z.date()) })).optional(),
+  // 28/11 #54: 1–4 web sitesi; eski tek "website" alanı ilk adres olarak korunur.
+  websites: z.array(z.string()).optional(),
   commonInterestCount: z.number().int().nonnegative(),
   mutualism: mutualismAnalysisSchema.optional(),
   relationship: z.object({
@@ -638,7 +642,8 @@ export const profileVerificationRequestSchema = z.object({
   userId: z.string().uuid(),
   referenceMediaId: z.string().uuid(),
   selfieUrl: z.string(),
-  challenge: z.enum(["blink", "smile", "turn_left", "turn_right"]),
+  // 28/11 #22: sıralı hareket görevleri virgülle saklanır (ör. "turn_left,smile,blink").
+  challenge: z.string(),
   status: z.enum(["pending", "approved", "rejected"]),
   provider: z.string(),
   faceMatchScore: z.number().nullable(),
@@ -664,6 +669,8 @@ export const profileVerificationStatusSchema = z.object({
   verified: z.boolean(),
   verifiedAt: z.string().datetime().or(z.date()).nullable(),
   request: profileVerificationRequestSchema.nullable(),
+  // 28/11 #22: otomatik doğrulama şu an kullanılabilir mi (sağlayıcı yapılandırılmış veya geliştirme simülatörü).
+  automaticAvailable: z.boolean().optional(),
 });
 export const profileVerificationRequestsSchema = z.array(
   profileVerificationRequestSchema,
@@ -1030,6 +1037,8 @@ export const profileSchema = z.object({
   gender: z.enum(["male", "female"]).nullable(),
   birthDate: z.string().datetime().or(z.date()).nullable(),
   website: z.string().url().nullable(),
+  // 28/11 #54: en fazla 4 web sitesi (ilk adres "website" ile aynıdır).
+  websites: z.array(z.string()).max(4).optional(),
   companyName: z.string().max(160).nullable(),
   tradeName: z.string().max(160).nullable(),
   companyType: z.string().max(80).nullable(),
@@ -1494,6 +1503,30 @@ export const adminPrivateMessageSchema = z.object({
   reportCount: z.number().int().nonnegative().optional(),
 });
 
+/** 28/11 #43: özel mesajla paylaşılan içeriğin kartı (sunucu her okumada güncel hâliyle çözer). */
+export const sharedContentTypeSchema = z.enum(["event", "place", "tag", "user", "event_post", "place_post", "tag_post", "social_post"]);
+export const sharedContentCardSchema = z.object({
+  type: sharedContentTypeSchema,
+  id: z.string(),
+  available: z.boolean(),
+  href: z.string().nullable(),
+  title: z.string(),
+  imageUrl: z.string().nullable().optional(),
+  startsAt: z.string().datetime().or(z.date()).nullable().optional(),
+  endsAt: z.string().datetime().or(z.date()).nullable().optional(),
+  timezone: z.string().nullable().optional(),
+  format: z.string().nullable().optional(),
+  venue: z.string().nullable().optional(),
+  city: z.string().nullable().optional(),
+  region: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+  category: z.string().nullable().optional(),
+  usageCount: z.number().int().nullable().optional(),
+  body: z.string().nullable().optional(),
+  userId: z.string().nullable().optional(),
+  username: z.string().nullable().optional(),
+});
+
 export const privateChatMessageSchema = z.object({
   id: z.string().uuid(),
   senderId: z.string().uuid().nullable(),
@@ -1504,6 +1537,14 @@ export const privateChatMessageSchema = z.object({
   attachmentType: z.string().nullable().optional(),
   attachmentName: z.string().nullable().optional(),
   attachmentSize: z.number().int().nonnegative().nullable().optional(),
+  // 28/11 #15: sesli mesaj süresi (ms), dalga formu ve yazıya döküm.
+  attachmentDurationMs: z.number().int().nonnegative().nullable().optional(),
+  attachmentPeaks: z.array(z.number()).nullable().optional(),
+  transcript: z.string().nullable().optional(),
+  // 28/11 #43: paylaşılan içerik.
+  sharedContentType: z.string().nullable().optional(),
+  sharedContentId: z.string().nullable().optional(),
+  sharedContent: sharedContentCardSchema.nullable().optional(),
   status: z.string(),
   readAt: z.string().datetime().or(z.date()).nullable(),
   editedAt: z.string().datetime().or(z.date()).nullable().optional(),
@@ -1549,6 +1590,8 @@ export const messageSearchResultSchema = privateChatMessageSchema.extend({
       avatarUrl: z.string().nullable().optional(),
     })
     .nullable(),
+  /** 28/11 #18: sonuç kişinin kullanıcı adı / ad soyad / marka adıyla mı, mesaj metniyle mi eşleşti? */
+  matchedBy: z.enum(["peer", "body"]).optional(),
 });
 
 export const conversationListSchema = z.object({
@@ -1760,6 +1803,8 @@ export type AdminPost = z.infer<typeof adminPostSchema>;
 export type AdminPrivateMessage = z.infer<typeof adminPrivateMessageSchema>;
 export type PrivateChatMessage = z.infer<typeof privateChatMessageSchema>;
 export type MessageSearchResult = z.infer<typeof messageSearchResultSchema>;
+export type SharedContentCard = z.infer<typeof sharedContentCardSchema>;
+export type SharedContentType = z.infer<typeof sharedContentTypeSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
 export type ConversationList = z.infer<typeof conversationListSchema>;
 export type ConversationMessages = z.infer<typeof conversationMessagesSchema>;
@@ -1779,3 +1824,9 @@ export { injectSocialPreview, type SocialPreview } from "./socialPreview.js";
 
 // Approved curator revenue document, 12 October 2026. Defaults apply only to new agreements.
 export const curatorDefaultRates: Record<string, number> = { event_gate: 50, sponsorship: 30, ticket_commission: 30, corporate_subscription: 30, individual_subscription: 10, researcher_subscription: 20, extra_invite: 30, extra_message: 30, event_banner_ad: 30, tag_sponsorship_ad: 30, tag_theme_ad: 30, referral: 5 };
+
+/** 28/11 #1: başlık aramasındaki "Trend aramalar" (önce son 6 saat, sonra son 48 saat). */
+export const searchTrendingSchema = z.object({
+  items: z.array(z.object({ query: z.string(), count: z.number().int().nonnegative(), window: z.enum(["6h", "48h"]) })),
+});
+export type SearchTrending = z.infer<typeof searchTrendingSchema>;

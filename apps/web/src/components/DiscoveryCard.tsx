@@ -32,7 +32,7 @@ export function DiscoveryCard({ item, hideSubtitle = false, standard = false }: 
       ? item.meta.replace(/\btakipçi\b/gi, "followers").replace(/\büye\b/gi, "members").replace(/\bdavetli\b/gi, "invited").replace(/\betkinlik\b/gi, "events")
       : item.meta;
   const kindLabel = language === "tr"
-    ? { user: "Topluluk üyesi", tag: "İlgi alanı", event: "Etkinlik", place: "Mekân" }[item.kind]
+    ? { user: "Topluluk üyesi", tag: "Etiket", event: "Etkinlik", place: "Mekân" }[item.kind]
     : { user: "Community member", tag: "Interest", event: "Event", place: "Place" }[item.kind];
   const subtitle = item.kind === "tag" ? null : item.subtitle;
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { notifyRegistration } from "../notifications/activity-events";
+import { safeCampaign, syncCampaignSignup } from "../campaigns/campaign-engine";
 import { OAuth2Client } from "google-auth-library";
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
@@ -86,6 +87,7 @@ export class AuthService {
     });
 
     await notifyRegistration(this.prisma, user);
+    await safeCampaign(() => syncCampaignSignup(this.prisma, user.id));
     const token = await this.createEmailToken(user.id, "verify_email");
     const verificationEmailSent = await this.sendVerificationEmailSafely({
       to: user.email,
@@ -150,6 +152,7 @@ export class AuthService {
       },
     });
     await notifyRegistration(this.prisma, user);
+    await safeCampaign(() => syncCampaignSignup(this.prisma, user.id));
     return this.createLoginResponse(user);
   }
 
@@ -555,6 +558,8 @@ export class AuthService {
         data: { phone: input.phone, phoneVerified: true },
       }),
     ]);
+    // 28/11 #31: Kampanyalar — SMS ile doğrulanan telefon, davetlerin "üyelikle sonuçlandı" sayılması ve hediye için gereklidir.
+    await safeCampaign(() => syncCampaignSignup(this.prisma, userId));
     return {
       ok: true as const,
       phone: user.phone,
@@ -593,6 +598,7 @@ export class AuthService {
     ]);
 
     await notifyRegistration(this.prisma, user);
+    await safeCampaign(() => syncCampaignSignup(this.prisma, user.id));
     await this.sendAccountActivatedEmailOnce({
       userId: user.id,
       to: user.email,

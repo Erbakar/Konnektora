@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, ThumbsUp, ThumbsDown, ImagePlus, Sparkles, UserPlus } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import type { TagSentiment } from "@konnektora/shared";
 import { EmailInput, PasswordInput, PhoneInput, VerificationCodeInput } from "../components/FormInputs";
 import { ServiceFeedback } from "../components/ServiceFeedback";
@@ -13,6 +13,7 @@ import { useLanguage } from "../lib/i18n";
 import { captureSignupInviteRef } from "../lib/signupInviteRef";
 import { ThinkingIcon } from "../components/ThinkingIcon";
 import { UsernameField } from "../components/UsernameField";
+import { ALREADY_MEMBER_STATE } from "../components/AlreadyMemberDialog";
 
 const individualSteps = {
   tr: ["Hesap", "Telefon", "Temel bilgiler", "Profil fotoğrafı", "İlgi alanları", "Topluluk"],
@@ -92,6 +93,19 @@ export function OnboardingPage() {
     enabled: Boolean(session) && step === 5,
   });
 
+  // 28/11 #32, #33: üyeliğini tamamlamış ve giriş yapmış kullanıcı /onboarding'i (davet bağlantısı dâhil) açarsa Akış'a
+  // yönlendirilir ve "Zaten üyesiniz" gösterilir. Yalnız sayfa açılışındaki oturum ve ilk sunucu yanıtı değerlendirilir;
+  // onboarding adımlarını henüz bitirmemiş kullanıcılar ve bu sayfada yeni kayıt olanlar etkilenmez.
+  const initialSession = useRef(session);
+  const alreadyMemberChecked = useRef(false);
+  useEffect(() => {
+    if (alreadyMemberChecked.current || !initialSession.current || !onboarding.data) return;
+    alreadyMemberChecked.current = true;
+    if (!onboarding.data.completed) return;
+    const current = getUserSession();
+    if (current && current.onboardingCompleted !== true) updateUserSession({ ...current, onboardingCompleted: true });
+    navigate("/feed", { replace: true, state: ALREADY_MEMBER_STATE });
+  }, [navigate, onboarding.data]);
   // 26/11 #118: "Davet bağlantısını kopyala" ile açılan üyelik sayfasında davet eden saklanır.
   useEffect(() => { if (!getUserSession()) captureSignupInviteRef(); }, []);
   useEffect(() => {
@@ -201,6 +215,7 @@ export function OnboardingPage() {
   const selectedCount = Object.keys(sentiments).length;
   const currentTag = useMemo(() => tags.data?.find((tag) => tag.id === emotionTagId), [emotionTagId, tags.data]);
 
+  if (initialSession.current?.onboardingCompleted === true && getUserSession()?.id === initialSession.current.id) return <Navigate replace state={ALREADY_MEMBER_STATE} to="/feed" />;
   return (
     <section className="page onboarding-shell">
       <header className="onboarding-header">

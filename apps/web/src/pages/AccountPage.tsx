@@ -48,6 +48,7 @@ import { normalizeEmail, normalizePhone } from "../lib/formats";
 import { getServiceErrorMessage } from "../lib/serviceErrors";
 import { businessCategories, businessLabel, companyTypes } from "../lib/businessLabels";
 import { useLanguage } from "../lib/i18n";
+import { VideoWithPlayOverlay } from "../components/VideoPlayOverlay";
 import {
   getTicketSalesEligibility,
   type AdminEventInput,
@@ -113,6 +114,10 @@ import {
   userLogin,
   socialLogin,
 } from "../lib/api";
+// 28/11 #41: Adım 7 promosyon & indirim kuponları.
+import { listEventCoupons, syncEventCoupons, type EventCouponInput } from "../lib/api";
+import { EventCouponFields } from "../components/EventCouponFields";
+import { couponRowsFromRecords, couponRowsToInputs, emptyCouponRow, type CouponFormRow } from "../lib/coupons";
 
 const timezoneOptions = [
   { value: "Pacific/Honolulu", label: "GMT-10 Honolulu" },
@@ -189,6 +194,7 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
   const [selectedEventPlaceId, setSelectedEventPlaceId] = useState("");
   const [eventMediaBatchId] = useState(() => crypto.randomUUID());
   const savedEventRef = useRef<{ id: string; slug: string } | null>(null);
+  const couponSaveErrorRef = useRef<string | null>(null);
   const eventMediaUploadPromises = useRef<Promise<unknown>[]>([]);
   const pendingEventMediaRef = useRef<Awaited<ReturnType<typeof uploadPendingEventMedia>>[]>([]);
   const [pendingEventMedia, setPendingEventMedia] = useState<Awaited<ReturnType<typeof uploadPendingEventMedia>>[]>([]);
@@ -209,6 +215,9 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
     Array<{ id: string; type: "heading" | "subheading" | "session" }>
   >(() => [{ id: crypto.randomUUID(), type: "session" }]);
   const [draggedLineupId, setDraggedLineupId] = useState<string | null>(null);
+  const [couponRows, setCouponRows] = useState<CouponFormRow[]>(() => [emptyCouponRow()]);
+  // 28/11 #40: form hatası gösterildiğinde mesaja kaydırılır (alan doğrulamasında tarayıcı alanı gösterir).
+  const skipNoticeScrollRef = useRef(false);
   const [notice, setNotice] = useState<{
     tone: "success" | "error";
     message: string;
@@ -246,6 +255,29 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
     setEventTicketCount(Math.max(1, formEvent.ticketTypes?.length ?? 0));
     setTicketSalesPlatforms(formEvent.ticketTypes?.map((ticket) => ticket.salesPlatform ?? "door") ?? ["door"]);
   }, [formEvent]);
+  // 28/11 #41: düzenle/kopyala formunda mevcut kuponlar doldurulur; kopyalamada geçerlilik tarihleri boş gelir.
+  const couponSourceId = editingEvent?.id ?? copySource?.id;
+  const couponSourceQuery = useQuery({ queryKey: ["event-coupons", couponSourceId], queryFn: () => listEventCoupons(couponSourceId!), enabled: Boolean(couponSourceId && formEvent?.ticketTypes?.some((ticket) => ticket.salesPlatform === "konnektora")), retry: false, refetchOnWindowFocus: false });
+  const couponFormMode = editingEvent ? "edit" : "copy";
+  useEffect(() => {
+    if (!couponSourceQuery.data) return;
+    const loaded = couponRowsFromRecords(couponSourceQuery.data.coupons, couponFormMode);
+    setCouponRows(loaded.length ? loaded : [emptyCouponRow()]);
+  }, [couponSourceQuery.data, couponFormMode]);
+  const showCouponStep = ticketSalesPlatforms.slice(0, eventTicketCount).includes("konnektora");
+  const eventSteps = showCouponStep ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5, 6];
+  useEffect(() => {
+    if (!showCouponStep && eventStep === 7) setEventStep(6);
+  }, [eventStep, showCouponStep]);
+  useEffect(() => {
+    if (!eventCreator || notice?.tone !== "error") return;
+    if (skipNoticeScrollRef.current) {
+      skipNoticeScrollRef.current = false;
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => document.querySelector(".account-page > .service-feedback--error")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [eventCreator, notice]);
   const myPlacesQuery = useQuery({ queryKey: ["my-places", user?.id], queryFn: listMyPlaces, enabled: user?.status === "active" });
   const selectedEventPlace = myPlacesQuery.data?.find((place) => place.id === selectedEventPlaceId);
   const interestsQuery = useQuery({
@@ -461,15 +493,27 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
       input: AdminEventInput & {
         managerUsernames?: string[];
         mediaFiles?: File[];
+        coupons?: EventCouponInput[];
       },
     ) => {
-      const { managerUsernames = [], mediaFiles: _mediaFiles = [], ...eventInput } = input;
+      const { managerUsernames = [], mediaFiles: _mediaFiles = [], coupons: _coupons, ...eventInput } = input;
+      void _coupons;
+      couponSaveErrorRef.current = null;
       void _mediaFiles;
       await Promise.all(eventMediaUploadPromises.current);
       const savedId = editingEvent?.id ?? savedEventRef.current?.id;
       // 17/10 #29: kopyalama her zaman YENİ etkinlik oluşturur; kaynak etkinliğe yazılmaz.
       const created = savedId ? await updateMyEvent(savedId, eventInput) : copySource ? await copyMyEvent(copySource.id, eventInput) : await createUserEvent(eventInput);
       savedEventRef.current = created;
+      // 28/11 #41: kuponlar etkinlik kaydından sonra kaydedilir; hata olursa etkinlik tekrar oluşturulmadan yeniden denenebilir.
+      if (input.coupons && (input.coupons.length || editingEvent || savedId)) {
+        try {
+          await syncEventCoupons(created.id, input.coupons);
+        } catch (error) {
+          couponSaveErrorRef.current = getServiceErrorMessage(error, t("Kuponlar kaydedilemedi.", "Coupons could not be saved."));
+          throw error;
+        }
+      }
       await Promise.all([
         ...managerUsernames.map((username) =>
           inviteEventParticipant(
@@ -500,10 +544,13 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
       });
       void queryClient.invalidateQueries({ queryKey: ["events"] });
       void queryClient.invalidateQueries({ queryKey: ["my-events", user?.id] });
+      void queryClient.invalidateQueries({ queryKey: ["event-coupons"] });
       navigate(`/events/${created.slug}`);
     },
     // 23/11 #41: sunucunun verdiği gerçek sebep (ör. bilet satışı uygunluğu) gösterilir; yoksa genel metin.
-    onError: (error) => setNotice({ tone: "error", message: savedEventRef.current
+    onError: (error) => setNotice({ tone: "error", message: couponSaveErrorRef.current
+      ? t(`Etkinlik kaydedildi ancak kuponlar kaydedilemedi: ${couponSaveErrorRef.current} Adım 7'yi düzeltip yeniden kaydedin; etkinlik tekrar oluşturulmayacak.`, `The event was saved but the coupons could not be saved: ${couponSaveErrorRef.current} Fix step 7 and save again; the event will not be duplicated.`)
+      : savedEventRef.current
       ? t("Etkinlik kaydedildi ancak medya veya yönetici davetleri tamamlanamadı. Yeniden kaydetmeyi deneyin; etkinlik tekrar oluşturulmayacak.", "The event was saved but media or manager invitations failed. Retry saving; the event will not be duplicated.")
       : getServiceErrorMessage(error, t("Etkinlik kaydedilemedi. Alanları ve medya yüklemelerini kontrol edin.", "The event could not be saved. Check the fields and media uploads.")) }),
   });
@@ -769,6 +816,7 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
           .eventStep || 1,
       );
       setEventStep(invalidStep);
+      skipNoticeScrollRef.current = true;
       setNotice({
         tone: "error",
         message: t(
@@ -821,6 +869,7 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
     const input: AdminEventInput & {
       managerUsernames?: string[];
       mediaFiles?: File[];
+      coupons?: EventCouponInput[];
     } = {
       title: String(form.get("title")),
       description: String(form.get("description")),
@@ -896,6 +945,16 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
         .filter((item): item is File => item instanceof File && item.size > 0)
         .slice(0, 20),
     };
+
+    if (showCouponStep) {
+      const coupons = couponRowsToInputs(couponRows, language);
+      if (coupons.error) {
+        setEventStep(7);
+        setNotice({ tone: "error", message: coupons.error });
+        return;
+      }
+      input.coupons = coupons.inputs;
+    }
 
     const primaryTicket = input.ticketTypes?.[0];
     if (primaryTicket) {
@@ -1064,6 +1123,20 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
 
   if (user?.status === "pending" || (user?.status === "active" && user.role === "user" && user.onboardingCompleted === false)) return <Navigate replace to="/onboarding" />;
   if (postLoginRedirect || (initialMode === "login" && !eventCreator && user?.status === "active" && user.onboardingCompleted !== false)) return <div className="page route-loading app-loading-screen" data-testid="post-login-redirect" role="status"><div className="loading-mark" aria-hidden="true"/><strong>{t("Sayfa yükleniyor…", "Loading page…")}</strong><span>{t("İçerik hazırlanıyor", "Preparing content")}</span></div>;
+
+  const eventSubmitButton = (
+    <button
+      className="primary-action"
+      disabled={eventMutation.isPending}
+      type="submit"
+    >
+      {editingEvent
+        ? t("Etkinliği güncelle", "Update event")
+        : copySource
+        ? t("Etkinliği kopyala", "Copy event")
+        : t("Etkinlik yayınla", "Publish event")}
+    </button>
+  );
 
   return (
     <section className={`page account-page${eventCreator ? " event-create-only" : ""}${eventCreator && !user ? " event-create-unauthenticated" : ""}`}>
@@ -2098,7 +2171,7 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                 className="event-stepper"
                 aria-label={t("Etkinlik oluşturma adımları", "Event creation steps")}
               >
-                {[1, 2, 3, 4, 5, 6].map((step) => (
+                {eventSteps.map((step) => (
                   <button
                     className={eventStep === step ? "active" : ""}
                     key={step}
@@ -2249,11 +2322,11 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                 ) : null}
                 {eventFormat !== "offline" ? (
                   <label>
-                    {t("Canlı yayın URL'si", "Live stream URL")}
+                    {/* 28/11 #30: canlı yayın URL'si opsiyonel; boş bırakılırsa detayda "Henüz belirtilmedi." yazar. */}
+                    {t("Canlı yayın URL'si (opsiyonel)", "Live stream URL (optional)")}
                     <input
                       defaultValue={formEvent?.liveUrl ?? ""}
                       name="liveUrl"
-                      required
                       inputMode="url"
                       type="text"
                       placeholder="https://..."
@@ -2280,17 +2353,19 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                 </div>
               </div>
               <div data-event-step="3" hidden={eventStep !== 3}>
+                {/* 28/11 #59: adım başlığı dosya seçicinin ve medya listesinin üstünde. */}
+                <h3>{t("Adım 3: Etkinlik medyası", "Step 3: Event media")}</h3>
                 {editingEvent ? <ContentMediaGallery targetType="event" targetId={editingEvent.id} canManage coverImageUrl={editingEvent.coverImageUrl}/> : null}
                 {copySource ? <><p className="event-copy-note">{t("Kaynak etkinliğin görselleri yeni etkinliğe kopyalanır. İstersen aşağıdan yeni görsel de ekleyebilirsin; katılımcılar ve satılmış biletler kopyalanmaz.", "The source event's media is copied to the new event. You can add more below; participants and sold tickets are not copied.")}</p>{copySourceMedia.data?.length ? <div className="event-copy-media" aria-label={t("Kopyalanacak görseller", "Media to be copied")}>{copySourceMedia.data.map((item) => item.type === "video" ? <video key={item.id} muted src={resolveMediaUrl(item.url)}/> : <img alt="" key={item.id} src={resolveMediaUrl(item.url)}/>)}</div> : null}</> : null}
                 {!editingEvent && pendingEventMedia.length ? <div className="pending-media-grid">{pendingEventMedia.map((item, index) => <article key={item.id} draggable onDragStart={() => setDraggedEventMedia(item.id)} onDragOver={event => event.preventDefault()} onDrop={() => { if (draggedEventMedia) movePendingMedia(draggedEventMedia, item.id); setDraggedEventMedia(null); }}>
-                  {item.type === "video" ? <video controls src={resolveMediaUrl(item.url)}/> : <img alt="" src={resolveMediaUrl(item.url)}/>}
+                  {item.type === "video" ? <VideoWithPlayOverlay controls src={resolveMediaUrl(item.url)}/> : <img alt="" src={resolveMediaUrl(item.url)}/>}
                   <span>{index + 1}{index === 0 ? t(" · Etkinlik afişi", " · Event poster") : ""}</span>
                   {item.type === "image" && index > 0 ? <button type="button" onClick={() => movePendingMedia(item.id, pendingEventMedia[0]!.id)}>{t("Etkinlik afişi yap", "Use as event poster")}</button> : null}
                   {index > 0 ? <button type="button" onClick={() => movePendingMedia(item.id, pendingEventMedia[index - 1]!.id)}>{t("Öne taşı", "Move earlier")}</button> : null}
                 </article>)}</div> : null}
-                <label>
-                  {t("Etkinlik fotoğraf ve videoları", "Event photos and videos")}
+                <label className="event-media-picker">
                   <input
+                    aria-label={t("Etkinlik fotoğraf ve videoları", "Event photos and videos")}
                     accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,video/mp4,video/webm"
                     multiple
                     name="eventMedia"
@@ -2307,7 +2382,6 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                       : t("En az 1 resim, en fazla 20 dosya seçebilirsin. İlk resim etkinlik avatarı olur. Seçimden hemen sonra yükleme başlar.", "Select at least 1 image and up to 20 files. The first image becomes the event avatar. Upload starts immediately after selection.")}
                   </span>
                 </label>
-                <h3>{t("Adım 3: Etkinlik medyası", "Step 3: Event media")}</h3>
                 <div className="event-step-actions">
                   <button onClick={() => setEventStep(2)} type="button">
                     {t("Geri", "Back")}
@@ -2498,7 +2572,7 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                         <input defaultValue={formEvent?.ticketTypes?.[index]?.name ?? ""} name="ticketName" />
                       </label>
                       <label>
-                        {t("Açıklama", "Description")}
+                        <span>{t("Açıklama", "Description")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></span>
                         <input defaultValue={formEvent?.ticketTypes?.[index]?.description ?? ""} name="ticketDescription" />
                       </label>
                       <label>
@@ -2554,31 +2628,31 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                       </label> : <input name="ticketExternalSalesUrl" type="hidden" value=""/>}
                       {ticketSalesPlatforms[index] === "konnektora" ? <>
                         <label>
-                          {t("Kontenjan", "Capacity")}
+                          <span>{t("Kontenjan", "Capacity")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></span>
                           <input defaultValue={formEvent?.ticketTypes?.[index]?.capacity ?? ""} min="1" name="ticketCapacity" type="number" />
                         </label>
                         <label>
-                          {t("Kişi başına maksimum bilet", "Maximum tickets per person")}
+                          <span>{t("Kişi başına maksimum bilet", "Maximum tickets per person")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></span>
                           <input defaultValue={formEvent?.ticketTypes?.[index]?.perUserLimit ?? ""} max="20" min="1" name="ticketPerUserLimit" type="number" />
                         </label>
                       </> : <><input name="ticketCapacity" type="hidden" value=""/><input name="ticketPerUserLimit" type="hidden" value=""/></>}
                       {editingEvent ? <label>{t("Bilet durumu", "Ticket status")}<select defaultValue={editingEvent.ticketTypes?.[index]?.status ?? "active"} name="ticketStatus" onChange={(event) => { const previous = editingEvent.ticketTypes?.[index]?.status ?? "active"; if (event.currentTarget.value !== previous && !window.confirm(event.currentTarget.value === "inactive" ? t("Bu bilet pasif yapılsın mı? Yeni satışlarda listelenmeyecek, mevcut biletler iptal edilmeyecek.", "Make this ticket inactive? It will disappear from new sales without cancelling existing tickets.") : t("Bu bilet yeniden aktif yapılsın mı? Satış koşulları uygunsa tekrar listelenecek.", "Reactivate this ticket? It will be listed again when its sales conditions are met."))) event.currentTarget.value = previous; }}><option value="active">{t("Aktif", "Active")}</option><option value="inactive">{t("Pasif", "Inactive")}</option></select></label> : <input name="ticketStatus" type="hidden" value="active"/>}
                       {ticketSalesPlatforms[index] === "konnektora" ? <>
                         <label>
-                          {t("Satış başlangıcı", "Sales start")}
+                          <span>{t("Satış başlangıcı", "Sales start")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></span>
                           <input defaultValue={formEvent?.ticketTypes?.[index]?.saleStartsAt ? toDateTimeLocal(formEvent.ticketTypes[index]!.saleStartsAt!) : ""} name="ticketSaleStartsAt" type="datetime-local" />
                         </label>
                         <label>
-                          {t("Satış bitişi", "Sales end")}
+                          <span>{t("Satış bitişi", "Sales end")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></span>
                           <input defaultValue={formEvent?.ticketTypes?.[index]?.saleEndsAt ? toDateTimeLocal(formEvent.ticketTypes[index]!.saleEndsAt!) : ""} name="ticketSaleEndsAt" type="datetime-local" />
                         </label>
                       </> : <><input name="ticketSaleStartsAt" type="hidden" value=""/><input name="ticketSaleEndsAt" type="hidden" value=""/></>}
                       <label>
-                        {t("Gate açılışı", "Gate opens")}
+                        <span>{t("Gate açılışı", "Gate opens")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></span>
                         <input defaultValue={formEvent?.ticketTypes?.[index]?.gateOpensAt ? toDateTimeLocal(formEvent.ticketTypes[index]!.gateOpensAt!) : ""} name="ticketGateOpensAt" type="datetime-local" />
                       </label>
                       <label>
-                        {t("Gate kapanışı", "Gate closes")}
+                        <span>{t("Gate kapanışı", "Gate closes")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></span>
                         <input
                           defaultValue={formEvent?.ticketTypes?.[index]?.gateClosesAt ? toDateTimeLocal(formEvent.ticketTypes[index]!.gateClosesAt!) : ""}
                           name="ticketGateClosesAt"
@@ -2606,23 +2680,25 @@ export function AccountPage({ initialMode = "register", eventCreator = false }: 
                   <Plus size={16} /> {t("Yeni bir bilet tanımla", "Add another ticket")}
                 </button>
                 {/* 07/11 #60: "+" karakteri yok; yayınla/güncelle bilet bağlantısının altında, "Geri"nin sağında. */}
-                <div className="event-step-actions event-step-actions-final">
+                {/* 28/11 #41: Konnektora online satış bileti varsa yayınla düğmesi Adım 7'ye taşınır. */}
+                <div className={`event-step-actions${showCouponStep ? "" : " event-step-actions-final"}`}>
                   <button onClick={() => setEventStep(5)} type="button">
                     {t("Geri", "Back")}
                   </button>
-                  <button
-                    className="primary-action"
-                    disabled={eventMutation.isPending}
-                    type="submit"
-                  >
-                    {editingEvent
-                      ? t("Etkinliği güncelle", "Update event")
-                      : copySource
-                      ? t("Etkinliği kopyala", "Copy event")
-                      : t("Etkinlik yayınla", "Publish event")}
-                  </button>
+                  {showCouponStep ? <button className="primary-action" onClick={() => setEventStep(7)} type="button">{t("Sonraki", "Next")}</button> : eventSubmitButton}
                 </div>
               </div>
+              {showCouponStep ? <div data-event-step="7" hidden={eventStep !== 7}>
+                <h3>{t("Adım 7: Promosyonlar & İndirimler", "Step 7: Promotions & Discounts")}<span className="optional-hint"> {t("(opsiyonel)", "(optional)")}</span></h3>
+                <p className="form-help">{t("Kuponlar Konnektora online satış biletlerinde, ödeme sayfasında kupon kodu girilerek kullanılır.", "Coupons apply to Konnektora online sales tickets when the code is entered at checkout.")}</p>
+                <EventCouponFields rows={couponRows} setRows={setCouponRows} />
+                <div className="event-step-actions event-step-actions-final">
+                  <button onClick={() => setEventStep(6)} type="button">
+                    {t("Geri", "Back")}
+                  </button>
+                  {eventSubmitButton}
+                </div>
+              </div> : null}
             </form>
           </div>
         </div>

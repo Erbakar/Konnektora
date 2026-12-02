@@ -1,10 +1,16 @@
 import { checkConversationQuota } from "./conversation-quota";
 import { publicName } from "../common/public-name";
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { PrivateMessage, User, UserStatus } from "@prisma/client";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { Prisma, PrivateMessage, User, UserStatus } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { ConversationMessagesQueryDto, ConversationPreferenceDto, EditPrivateMessageDto, MessageReactionDto, SendPrivateMessageDto } from "./chat.dto";
+import { audienceAllows } from "../common/privacy-context";
+import { readFile } from "fs/promises";
+import { resolve } from "path";
+import { attachSharedContent, resolveShareTarget } from "./shared-content";
+import { isVoiceMimeType, parseAudioPeaks, voiceMessageMaxMs } from "./voice-message";
+import { transcriptionNotConfiguredMessage, VoiceTranscriptionService } from "./voice-transcription.service";
 
 const peerSelect = {
   id: true,
@@ -43,7 +49,7 @@ function toConversationPeer(peer: { id: string; name: string; username: string |
 @Injectable()
 export class ChatService {
   private readonly typing = new Map<string, number>();
-  constructor(private readonly prisma: PrismaService, private readonly notifications: NotificationsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly notifications: NotificationsService, private readonly transcription?: VoiceTranscriptionService) {}
 
   async listConversations(userId: string) {
     const [messages, blocks, preferences] = await Promise.all([
@@ -95,11 +101,18 @@ export class ChatService {
       this.prisma.privateMessage.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize, include: { replyTo: { select: { id: true, body: true, senderId: true, status: true } }, reactions: { select: { emoji: true, userId: true } } } }),
       this.prisma.privateMessage.count({ where })
     ]);
-    return { items: items.reverse(), total, page, pageSize, hasNextPage: page * pageSize < total };
+    // 28/11 #43: paylaşılan içerik kartları güncel hâliyle eklenir.
+    return { items: await attachSharedContent(this.prisma, items.reverse()), total, page, pageSize, hasNextPage: page * pageSize < total };
   }
 
   async send(sender: User, input: SendPrivateMessageDto, file?: Express.Multer.File) {
-    if (!input.body.trim() && !file) throw new BadRequestException("Mesaj veya medya dosyası gerekli.");
+    if (!input.body.trim() && !file && !input.sharedId) throw new BadRequestException("Mesaj veya medya dosyası gerekli.");
+    if (Boolean(input.sharedType) !== Boolean(input.sharedId)) throw new BadRequestException("Paylaşılan içerik türü ve kimliği birlikte gönderilmelidir.");
+    // 28/11 #15: sesli mesajın süresi ve dalga formu dosyayla birlikte saklanır.
+    const voice = isVoiceMimeType(file?.mimetype);
+    if ((input.audioDurationMs !== undefined || input.audioPeaks) && !voice) throw new BadRequestException("Ses süresi ve dalga formu yalnız sesli mesajla gönderilebilir.");
+    if (voice && (input.audioDurationMs ?? 0) > voiceMessageMaxMs + 1_000) throw new BadRequestException("Sesli mesaj en fazla 10 dakika olabilir.");
+    const peaks = voice ? parseAudioPeaks(input.audioPeaks) : undefined;
     if (sender.id === input.recipientId) throw new BadRequestException("Kullanıcı kendisine mesaj gönderemez.");
     const recipient = await this.prisma.user.findUnique({ where: { id: input.recipientId }, select: peerSelect });
     if (!recipient || recipient.status !== UserStatus.active) throw new NotFoundException("Alıcı bulunamadı.");
@@ -108,10 +121,11 @@ export class ChatService {
       const reply = await this.prisma.privateMessage.findFirst({ where: { id: input.replyToId, status: "active", OR: [{ senderId: sender.id, recipientId: recipient.id }, { senderId: recipient.id, recipientId: sender.id }] }, select: { id: true } });
       if (!reply) throw new BadRequestException("Yanıtlanan mesaj bu konuşmada bulunamadı.");
     }
+    const shared = input.sharedType && input.sharedId ? await resolveShareTarget(this.prisma, input.sharedType, input.sharedId) : null;
     const message = await this.prisma.$transaction(async (tx) => {
       await checkConversationQuota(tx, sender, recipient.id);
       const message = await tx.privateMessage.create({
-        data: { senderId: sender.id, recipientId: recipient.id, body: input.body.trim(), replyToId: input.replyToId, attachmentUrl: file ? `/uploads/${file.filename}` : undefined, attachmentType: file?.mimetype, attachmentName: file?.originalname, attachmentSize: file?.size }
+        data: { senderId: sender.id, recipientId: recipient.id, body: input.body.trim(), replyToId: input.replyToId, attachmentUrl: file ? `/uploads/${file.filename}` : undefined, attachmentType: file?.mimetype, attachmentName: file?.originalname, attachmentSize: file?.size, attachmentDurationMs: voice ? input.audioDurationMs ?? null : undefined, attachmentPeaks: peaks, sharedContentType: shared?.type, sharedContentId: shared?.id }
       });
       return message;
     });
@@ -120,22 +134,44 @@ export class ChatService {
       topic: "private_message",
       type: "private_message",
       title: `${sender.username ? `@${sender.username}` : "Bir üye"} sana mesaj gönderdi`,
-      body: input.body.trim().slice(0, 160) || "Medya gönderdi",
+      body: input.body.trim().slice(0, 160) || (voice ? "Sesli mesaj gönderdi" : shared ? "Bir içerik paylaştı" : "Medya gönderdi"),
       targetType: "user",
       targetId: sender.id
     });
     return message;
   }
 
+  /**
+   * Mesaj metninde arar. 28/11 #18: mesajlaşılan kişinin kullanıcı adı, bireysel hesapta (izleyicinin görme yetkisi
+   * varsa) ad soyadı, kurumsal hesapta marka adı da eşleşir; eşleşen her kişi için konuşmanın son mesajı en üstte döner.
+   */
   async search(userId: string, query: string) {
     const term = query.trim();
     if (term.length < 2) return [];
-    const items = await this.prisma.privateMessage.findMany({ where: { status: "active", body: { contains: term, mode: "insensitive" }, OR: [{ senderId: userId }, { recipientId: userId }] }, orderBy: { createdAt: "desc" }, take: 50, include: { sender: { select: peerSelect }, recipient: { select: peerSelect } } });
-    return items.map((message) => {
+    const contains = { contains: term, mode: "insensitive" as const };
+    const peerMatch = { status: UserStatus.active, OR: [{ username: contains }, { accountType: "corporate" as const, companyName: contains }, { accountType: { not: "corporate" as const }, name: contains }] };
+    const [items, peerItems] = await Promise.all([
+      this.prisma.privateMessage.findMany({ where: { status: "active", body: contains, OR: [{ senderId: userId }, { recipientId: userId }] }, orderBy: { createdAt: "desc" }, take: 50, include: { sender: { select: peerSelect }, recipient: { select: peerSelect } } }),
+      this.prisma.privateMessage.findMany({ where: { status: "active", OR: [{ senderId: userId, recipient: peerMatch }, { recipientId: userId, sender: peerMatch }] }, orderBy: { createdAt: "desc" }, take: 500, include: { sender: { select: peerSelect }, recipient: { select: peerSelect } } }),
+    ]);
+    const lowered = term.toLocaleLowerCase("tr-TR");
+    const has = (value?: string | null) => Boolean(value && value.toLocaleLowerCase("tr-TR").includes(lowered));
+    const seenPeers = new Set<string>();
+    const peerResults = peerItems.filter((message) => {
+      const peer = message.senderId === userId ? message.recipient : message.sender;
+      if (!peer || seenPeers.has(peer.id)) return false;
+      const matches = has(peer.username)
+        || (peer.accountType === "corporate" ? has(peer.companyName) : has(peer.name) && audienceAllows(peer.id, peer.privacySettings?.profileNameAudience ?? "everybody"));
+      if (matches) seenPeers.add(peer.id);
+      return matches;
+    });
+    const resultIds = new Set(peerResults.map((message) => message.id));
+    return [...peerResults, ...items.filter((message) => !resultIds.has(message.id))].map((message) => {
       const peer = message.senderId === userId ? message.recipient : message.sender;
       return {
         ...this.stripRelations(message),
         peer: peer ? toConversationPeer(peer) : null,
+        matchedBy: resultIds.has(message.id) ? "peer" as const : "body" as const,
       };
     });
   }
@@ -145,14 +181,34 @@ export class ChatService {
     if (!message || message.status !== "active") throw new NotFoundException("Mesaj bulunamadı.");
     if (message.senderId !== userId) throw new ForbiddenException("Yalnız kendi mesajınızı düzenleyebilirsiniz.");
     if (Date.now() - message.createdAt.getTime() >= 30 * 60_000) throw new BadRequestException("Mesajlar yalnız ilk 30 dakika düzenlenebilir.");
-    return this.prisma.privateMessage.update({ where: { id }, data: { body: input.body.trim(), editedAt: new Date() }, include: { replyTo: { select: { id: true, body: true, senderId: true, status: true } }, reactions: { select: { emoji: true, userId: true } } } });
+    // 28/11 #5: düzenlemede mesajın medyası kaldırılabilir; metin ancak geriye medya ya da paylaşılan içerik kalıyorsa boş olabilir.
+    const removeAttachment = Boolean(input.removeAttachment && message.attachmentUrl);
+    if (!input.body.trim() && (removeAttachment || !message.attachmentUrl) && !message.sharedContentId) throw new BadRequestException("Mesaj metni boş olamaz.");
+    const attachmentReset = removeAttachment ? { attachmentUrl: null, attachmentType: null, attachmentName: null, attachmentSize: null, attachmentDurationMs: null, attachmentPeaks: Prisma.DbNull, transcript: null } : {};
+    return this.prisma.privateMessage.update({ where: { id }, data: { body: input.body.trim(), editedAt: new Date(), ...attachmentReset }, include: { replyTo: { select: { id: true, body: true, senderId: true, status: true } }, reactions: { select: { emoji: true, userId: true } } } });
   }
 
   async remove(userId: string, id: string) {
     const message = await this.prisma.privateMessage.findUnique({ where: { id } });
     if (!message || message.status !== "active") throw new NotFoundException("Mesaj bulunamadı.");
     if (message.senderId !== userId) throw new ForbiddenException("Yalnız kendi mesajınızı silebilirsiniz.");
-    return this.prisma.privateMessage.update({ where: { id }, data: { status: "deleted", body: "Bu mesaj silindi", attachmentUrl: null, attachmentType: null, attachmentName: null, attachmentSize: null, deletedAt: new Date() } });
+    return this.prisma.privateMessage.update({ where: { id }, data: { status: "deleted", body: "Bu mesaj silindi", attachmentUrl: null, attachmentType: null, attachmentName: null, attachmentSize: null, attachmentDurationMs: null, attachmentPeaks: Prisma.DbNull, transcript: null, sharedContentType: null, sharedContentId: null, deletedAt: new Date() } });
+  }
+
+  /** 28/11 #15.2.5: konuşmanın iki tarafı da sesli mesajı yazıya dönüştürebilir; sonuç saklanır ve yeniden kullanılır. */
+  async transcribe(userId: string, id: string) {
+    const message = await this.prisma.privateMessage.findFirst({ where: { id, status: "active", OR: [{ senderId: userId }, { recipientId: userId }] } });
+    if (!message) throw new NotFoundException("Mesaj bulunamadı.");
+    if (!isVoiceMimeType(message.attachmentType) || !message.attachmentUrl) throw new BadRequestException("Yalnız sesli mesajlar yazıya dönüştürülebilir.");
+    if (message.transcript !== null) return { id: message.id, transcript: message.transcript };
+    if (!this.transcription?.configured) throw new ServiceUnavailableException(transcriptionNotConfiguredMessage);
+    const filename = message.attachmentUrl.split("/").pop() ?? "";
+    const stored = await this.prisma.storedUpload.findUnique({ where: { filename }, select: { bytes: true, mimeType: true } });
+    const bytes = stored ? Buffer.from(stored.bytes) : await readFile(resolve(process.cwd(), "uploads", filename)).catch(() => null);
+    if (!bytes) throw new NotFoundException("Ses kaydı bulunamadı.");
+    const transcript = await this.transcription.transcribe({ bytes, mimeType: stored?.mimeType ?? message.attachmentType ?? "audio/webm", filename });
+    await this.prisma.privateMessage.update({ where: { id }, data: { transcript } });
+    return { id: message.id, transcript };
   }
 
   async toggleReaction(userId: string, id: string, input: MessageReactionDto) {

@@ -1,0 +1,28 @@
+28/11 TEST TURU — 62 MADDE (Konnektora Testler › 28/11)
+
+Kapsam: 62 maddenin tamamı kodlandı. 8 grup dalı (arama, akış, gönderi/medya, Postane, etkinlik formu+kupon, etkinlik/mekân, profil/üyeler/başlıklar, kampanyalar) claude/nov28-items dalında birleşti.
+
+Yeni migration'lar (hepsi eklemeli): 20261128101000_search_query_logs, 20261128104000_private_message_voice_share,
+20261128105000_event_coupons, 20261128106000_clear_default_map_coordinates (yalnız veri: varsayılan İstanbul noktası temizliği),
+20261128107000_profile_websites_embed_checks, 20261128108000_campaigns.
+
+Dışa bağımlı (kod hazır, yapılandırma bekliyor)
+- #15 sesli mesajı yazıya dönüştürme: TRANSCRIPTION_API_KEY (+ isteğe bağlı TRANSCRIPTION_API_URL / TRANSCRIPTION_MODEL).
+- #22 hareket görevli profil doğrulama: FACE_VERIFICATION_URL sağlayıcısı.
+- #31 kampanya ödülleri doğrulanmış telefon ister (gerçek SMS sağlayıcısı); Instagram kampanya gönderisi adresi VITE_INSTAGRAM_CAMPAIGN_POST_URL.
+- #41 kartla ücretli ödeme hâlâ sandbox; 0,00 TL kuponlu sipariş sağlayıcısız tamamlanır.
+- #55 gömme kontrolü dış internet ister; EMBED_LINK_CHECKS_ENABLED=false ile kapatılır.
+
+Doğrulama (yerel)
+- typecheck, lint, build temiz; API 636 test, web 460 test geçti.
+- Yerel QA (konnektora_qa, API+web birlikte): arama kutusu/trend/arama sayfası, etiket bulunamadı, Akış filtreleri ve sekmeleri, Üyeler ve Doğum günü,
+  profil (🎂, web adresleri, /users/<kullanıcı adı>), kampanyalar, /onboarding yönlendirmesi, etkinlik detayı (canlı yayın bandı, saat dilimi notu,
+  "Henüz belirtilmedi.", Biletler penceresi kaydırma, kupon uygulama), Etkinlikler/Mekânlar filtreleri, Paylaş > Özel mesaj ve Postane kartı, mesaj araması.
+- 360°: 28 sayfa 375px'te yatay taşma yok, sayfa başlıkları doğru; 900px ve masaüstünde ana sayfalar kontrol edildi; sunucu logunda hata yok.
+- QA sırasında düzeltilenler: etiket bulunamadı kutusu ortalandı, Biletler penceresi masaüstünde genişletildi, bilgi penceresinde "Format: Fiziksel & online",
+  arama kartlarında "Etiket", trend aramada en az 2 farklı kişi şartı (gizlilik).
+
+Açık notlar
+- #48: canlı veriye erişilemediği için @karaoglan'ın tam durumu doğrulanamadı; koddaki en olası neden düzeltildi.
+- Adım 7 kupon formu ekranda KYB onaylı kurumsal hesap gerektirdiği için yerelde birim testle doğrulandı.
+- Site genelinde "İlgi alanı" ifadesi hâlâ birçok yerde geçiyor (ana sayfa, etiket sayfası başlığı); test eden yalnız belirli yerleri istedi.

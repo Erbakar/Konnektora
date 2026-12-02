@@ -9,12 +9,14 @@ import { LocationMap } from "../components/LocationMap";
 import { getDiscoveryFeed, getMyProfile, getUserSession, listEvents, listTags } from "../lib/api";
 import { mockTags } from "../lib/mockData";
 import { useLanguage } from "../lib/i18n";
+import "../styles/nov28-events-places.css";
 
 const pageCopy = {
   tr: {
     filters: "Filtreler", filterSearch: "Filtrele & Ara", search: "Arama", searchPlaceholder: "Kurucu, SaaS, yatırımcı...",
     format: "Format", all: "Tümü", online: "Çevrim içi", offline: "Yüz yüze", hybrid: "Hibrit", date: "Tarih",
     city: "Şehir", cityPlaceholder: "İstanbul", country: "Ülke", countryPlaceholder: "Türkiye", trendTags: "Trend etiketler",
+    choose: "Seçiniz...", chooseCountryFirst: "Önce ülke seç...",
     clearFilters: "Filtreleri temizle", title: "Etkinlikler", loading: "Yükleniyor…", unavailable: "Veri alınamadı",
     showMap: "Haritada göster", showList: "Listeyi göster", create: "Etkinlik oluştur", groups: "Etkinlik grupları",
     future: "Tüm gelecek", next24: "24 saat", tomorrow: "Yarın", week: "Bu hafta", weekend: "Bu hafta sonu",
@@ -32,6 +34,7 @@ const pageCopy = {
     filters: "Filters", filterSearch: "Filter & Search", search: "Search", searchPlaceholder: "Founder, SaaS, investor...",
     format: "Format", all: "All", online: "Online", offline: "In person", hybrid: "Hybrid", date: "Date",
     city: "City", cityPlaceholder: "London", country: "Country", countryPlaceholder: "United Kingdom", trendTags: "Trending tags",
+    choose: "Select...", chooseCountryFirst: "Select a country first...",
     clearFilters: "Clear filters", title: "Events", loading: "Loading…", unavailable: "Data unavailable",
     showMap: "Show on map", showList: "Show list", create: "Create event", groups: "Event groups",
     future: "All upcoming", next24: "24 hours", tomorrow: "Tomorrow", week: "This week", weekend: "This weekend",
@@ -190,7 +193,8 @@ export function EventsPage() {
           {c.date}
           <input type="date" key={selectedDateFrom} defaultValue={selectedDateFrom} onBlur={(event) => { if (event.currentTarget.validity.valid) updateFilter("dateFrom", event.target.value); }} />
         </label>
-        <CountryCityFields cityDropdown key={selectedCountry} defaultCountry={selectedCountry} defaultCity={selectedCity} onChange={(country, city) => { const next = new URLSearchParams(searchParams); if (country) next.set("country", country); else next.delete("country"); if (city) next.set("city", city); else next.delete("city"); next.delete("page"); setSearchParams(next); }}/>
+        {/* 28/11 #10: ülke seçilmeden Şehir pasif ve "Önce ülke seç..."; ülke seçilince "Seçiniz...". */}
+        <CountryCityFields cityDropdown key={selectedCountry} defaultCountry={selectedCountry} defaultCity={selectedCity} placeholders={{ city: c.choose, cityWithoutCountry: c.chooseCountryFirst }} onChange={(country, city) => { const next = new URLSearchParams(searchParams); if (country) next.set("country", country); else next.delete("country"); if (city) next.set("city", city); else next.delete("city"); next.delete("page"); setSearchParams(next); }}/>
 
         <div className="event-trendy-tags"><strong>{c.trendTags}</strong><div className="event-tag-filter-cloud">{tags.filter((tag) => (tag.eventCount ?? 0) > 0).sort((a, b) => (b.eventCount ?? 0) - (a.eventCount ?? 0)).slice(0, tagLimit).map((tag) => (
           <button key={tag.id} className={selectedTag === tag.slug ? "active-filter" : ""} onClick={() => setSearchParams({ tag: tag.slug })} type="button"><span>#{tag.name}</span><small>{tag.eventCount ?? 0}</small></button>

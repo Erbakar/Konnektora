@@ -1,8 +1,8 @@
 import { FollowStar } from "../components/MemberSignals";
 import { MediaViewer } from "../components/MediaAlbum";
+import { VideoPlayOverlay } from "../components/VideoPlayOverlay";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Play,
   BadgeCheck,
   Building2,
   Briefcase,
@@ -20,6 +20,7 @@ import {
   MoreVertical,
   Settings,
   Share2,
+  Tag,
   ThumbsDown,
   UserCheck,
   Plus,
@@ -27,7 +28,9 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
+import { userProfilePath } from "../components/UserIdentityLink";
+import { profileDocumentTitle, useDocumentTitle } from "../lib/useDocumentTitle";
 import { DiscoveryCard } from "../components/DiscoveryCard";
 import { NotificationDialog, ShareDialog } from "../components/ContentDialogs";
 import { GuestListAction } from "../components/GuestListAction";
@@ -63,6 +66,9 @@ import { useLanguage } from "../lib/i18n";
 import { profileInstagramCaption } from "../lib/shareCaptions";
 import { useGuestListEntitlement } from "../lib/useGuestListEntitlement";
 import { defaultEventTab } from "../lib/defaultEventTab";
+import { displayWebsite } from "../lib/formats";
+import { isBirthdayToday, mergeProfileTags } from "../lib/profileDisplay";
+import "../styles/nov28-g7.css";
 
 function ageFrom(value: string | Date) {
   const birth = new Date(value);
@@ -94,11 +100,13 @@ export function PublicProfilePage() {
   const { language } = useLanguage();
   const t = (tr: string, en: string) => language === "tr" ? tr : en;
   const { username = "", userId = "" } = useParams();
+  const location = useLocation();
   const user = getUserSession();
   const queryClient = useQueryClient();
   const [reportOpen, setReportOpen] = useState(false);
   const [reportMediaId, setReportMediaId] = useState<string | null>(null);
   const [privacyNotice, setPrivacyNotice] = useState(false);
+  const [birthdayNotice, setBirthdayNotice] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
@@ -239,6 +247,11 @@ export function PublicProfilePage() {
       await queryClient.invalidateQueries({ queryKey: ["public-profile"] });
     },
   });
+  // 28/11 #49: "İsim Soyisim (@kullanıcı) | Konnektora", ad gizliyse "@kullanıcı | Konnektora", kurumsalda marka adı.
+  useDocumentTitle(profile ? profileDocumentTitle(profile) : null);
+  // 28/11 #56: eski "/users/id/<id>" adresi kullanıcı adı varsa dostça "/users/<kullanıcı adı>" adresine yönlenir.
+  if (userId && profile && publicUsername(profile.username))
+    return <Navigate replace to={`${userProfilePath(profile)}${location.search}${location.hash}`}/>;
   if (profileQuery.isLoading)
     return (
       <section className="page route-loading" role="status">
@@ -317,7 +330,7 @@ export function PublicProfilePage() {
                   type="button"
                 >
                   {media.type === "video" ? (
-                    <><video muted preload="metadata" src={resolveMediaUrl(media.url)} /><Play className="profile-video-indicator" size={20} aria-label={t("Video", "Video")} /></>
+                    <><video muted preload="metadata" src={resolveMediaUrl(media.url)} /><VideoPlayOverlay label={t("Video", "Video")} /></>
                   ) : (
                     <img alt="" src={resolveMediaUrl(media.url)} />
                   )}{" "}
@@ -473,7 +486,7 @@ export function PublicProfilePage() {
         <div className="profile-sidebar-facts" aria-label={t("Profil bilgileri", "Profile information")}>
           {profile.accountType === "individual" && (profile.birthDate || profile.gender === "female" || profile.gender === "male") ? (
             /* 07/11 #44: yaşın ardından (yetki varsa) cinsiyet; "Belirtmek istemiyorum" seçilmişse gösterilmez. */
-            <span>{[profile.birthDate ? t(`${ageFrom(profile.birthDate)} yaşında`, `${ageFrom(profile.birthDate)} years old`) : null, profile.gender === "female" ? t("Kadın", "Female") : profile.gender === "male" ? t("Erkek", "Male") : null].filter(Boolean).join(", ")}</span>
+            <span className="profile-demographics">{/* 28/11 #62: ziyaretçi yaşı görebiliyorsa ve bugün doğum günüyse 🎂 + siyah tooltip. */}{isBirthdayToday(profile.birthDate) ? <button aria-expanded={birthdayNotice} aria-label={t("Bugün doğum günü.", "It's their birthday today.")} className={`profile-birthday${birthdayNotice ? " tooltip-open" : ""}`} data-tooltip={t("Bugün doğum günü.", "It's their birthday today.")} onBlur={() => setBirthdayNotice(false)} onClick={() => setBirthdayNotice((open) => !open)} type="button">🎂</button> : null}{[profile.birthDate ? t(`${ageFrom(profile.birthDate)} yaşında`, `${ageFrom(profile.birthDate)} years old`) : null, profile.gender === "female" ? t("Kadın", "Female") : profile.gender === "male" ? t("Erkek", "Male") : null].filter(Boolean).join(", ")}</span>
           ) : null}
           {(profile.accountType === "individual" || (!profile.address && !profile.district)) && (profile.city || profile.country) ? (
             <span>
@@ -513,11 +526,12 @@ export function PublicProfilePage() {
               ) : null}
             </>
           ) : null}
-          {profile.website ? (
-            <a href={profile.website} onClick={() => void recordContentAction("user", profile.id, "website_click")} rel="noreferrer" target="_blank">
-              <Globe2 size={16} /> {profile.website}
+          {/* 28/11 #53 #54: 1–4 web sitesi, her birinin solunda dünya ikonu; görünen adres kısaltılır, href aynen kalır. */}
+          {(profile.websites?.length ? profile.websites : profile.website ? [profile.website] : []).map((website) => (
+            <a className="profile-website-link" href={website} key={website} onClick={() => void recordContentAction("user", profile.id, "website_click")} rel="noreferrer" target="_blank" title={website}>
+              <Globe2 aria-hidden={true} size={16} /> <span>{displayWebsite(website)}</span>
             </a>
-          ) : null}
+          ))}
         </div>
       </header>
       <ReportDialog open={Boolean(reportMediaId)} onClose={() => setReportMediaId(null)} targetType="media" targetId={reportMediaId ?? ""}/>
@@ -565,7 +579,8 @@ export function PublicProfilePage() {
       <ReportDialog onClose={() => setReportOpen(false)} open={reportOpen} targetId={profile.id} targetType="user"/>
       <section className="identity-panel" id="interests">
         <div className="section-header compact">
-          <h2>{t("İlgi alanları", "Interests")}</h2>
+          {/* 28/11 #26: başlık "Etiketler"; solunda ana navigasyondaki etiket ikonu. */}
+          <h2 className="profile-tags-heading"><Tag aria-hidden={true} size={20}/>{t("Etiketler", "Tags")}</h2>
           {user && !profile.relationship.blockedByViewer ? (
             <button
               className="text-action"
@@ -610,7 +625,7 @@ export function PublicProfilePage() {
                   <Link to={`/tags/${item.tag.slug}`}>{item.tag.name}</Link>
                 </span>
                 <small>
-                  <FollowStar id={item.suggestedBy.id}/><Link to={`/users/id/${item.suggestedBy.id}`}>
+                  <FollowStar id={item.suggestedBy.id}/><Link to={userProfilePath(item.suggestedBy)}>
                     @{item.suggestedBy.username ?? item.suggestedBy.name}
                   </Link>{" "}
                   {t("ekledi · Onay bekliyor", "added · Pending approval")}
@@ -656,18 +671,19 @@ export function PublicProfilePage() {
                 ) : null}
               </article>
             ))}
-          {profile.interests.map((interest) => (
+          {mergeProfileTags(profile.interests, profile.postedTags ?? []).map((interest) => (
             <Link
-              className="profile-interest"
+              className={`profile-interest${interest.sentiment ? "" : " profile-interest-posted"}`}
               key={interest.tag.id}
               to={`/tags/${interest.tag.slug}${interest.commentCount ? `?authorId=${profile.id}&author=${encodeURIComponent(profile.username ?? profile.name)}` : ""}`}
             >
               <span>
-                <b
+                {/* 28/11 #27: profile eklenmemiş, yalnız gönderi yazılmış etiketlerde duygu ikonu gösterilmez. */}
+                {interest.sentiment ? <><b
                   className={`interest-sentiment interest-sentiment-${interest.sentiment}`}
                 >
                   <SentimentIcon sentiment={interest.sentiment} />
-                </b>{" "}
+                </b>{" "}</> : null}
                 {interest.tag.name}
               </span>
               {interest.commentCount ? (
@@ -675,7 +691,7 @@ export function PublicProfilePage() {
               ) : null}
             </Link>
           ))}
-          {!profile.interests.length ? (
+          {!profile.interests.length && !profile.postedTags?.length ? (
             <p className="form-help">{t("Henüz herkese açık ilgi alanı yok.", "There are no public interests yet.")}</p>
           ) : null}
         </div>

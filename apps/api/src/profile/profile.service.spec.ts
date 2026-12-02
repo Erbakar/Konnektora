@@ -154,7 +154,7 @@ describe("ProfileService", () => {
     const { service, prisma } = createService();
     prisma.user.findUnique.mockResolvedValue(currentProfile);
 
-    await expect(service.getProfile("user-1")).resolves.toEqual(currentProfile);
+    await expect(service.getProfile("user-1")).resolves.toEqual({ ...currentProfile, websites: [] });
   });
 
   it("preserves the username when an unrelated profile edit omits it", async () => {
@@ -163,6 +163,26 @@ describe("ProfileService", () => {
     prisma.user.findFirst.mockResolvedValue(null);
     await service.updateProfile("user-1", { name: "Ada Byron" });
     expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ username: "ada" }) }));
+  });
+  it("28/11 #54: stores up to four websites, the first one in the legacy website column", async () => {
+    const { service, prisma } = createService();
+    prisma.user.findUnique.mockResolvedValue({ ...currentProfile, website: "https://old.example", extraWebsites: [] });
+    prisma.user.findFirst.mockResolvedValue(null);
+    prisma.user.update.mockImplementation(({ data }: { data: Record<string, unknown> }) => Promise.resolve({ ...currentProfile, ...data }));
+    const result = await service.updateProfile("user-1", { name: "Ada", websites: [" https://a.example ", "", "https://b.example", "https://A.example", "https://c.example", "https://d.example"] });
+    expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ website: "https://a.example", extraWebsites: ["https://b.example", "https://c.example", "https://d.example"] }) }));
+    expect(result.websites).toEqual(["https://a.example", "https://b.example", "https://c.example", "https://d.example"]);
+  });
+  it("28/11 #54: keeps the single-website API backward compatible and can clear all websites", async () => {
+    const { service, prisma } = createService();
+    prisma.user.findUnique.mockResolvedValue({ ...currentProfile, website: "https://old.example", extraWebsites: ["https://two.example"] });
+    prisma.user.findFirst.mockResolvedValue(null);
+    await service.updateProfile("user-1", { name: "Ada", website: "https://new.example" });
+    const legacy = prisma.user.update.mock.calls[0][0].data;
+    expect(legacy.website).toBe("https://new.example");
+    expect(legacy).not.toHaveProperty("extraWebsites");
+    await service.updateProfile("user-1", { name: "Ada", websites: [] });
+    expect(prisma.user.update.mock.calls[1][0].data).toEqual(expect.objectContaining({ website: null, extraWebsites: [] }));
   });
   it("rejects an explicitly empty username", async () => {
     const { service, prisma } = createService();

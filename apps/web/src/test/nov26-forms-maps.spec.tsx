@@ -114,7 +114,7 @@ describe("26/11 #114: Mekân filtrelerinde Ülke/Şehir", () => {
     expect(country.value).toBe("");
     expect(country.options[0]!.textContent).toBe("Seçiniz...");
     expect(city).toBeDisabled();
-    expect(city.options[0]!.textContent).toBe("Önce ülke seç");
+    expect(city.options[0]!.textContent).toBe("Önce ülke seç...");
     fireEvent.change(country, { target: { value: "Türkiye" } });
     await waitFor(() => expect(apiMocks.listPlaces.mock.calls.at(-1)?.[0].get("country")).toBe("Türkiye"));
     const cityAfter = within(await screen.findByRole("complementary")).getByLabelText("Şehir") as HTMLSelectElement;

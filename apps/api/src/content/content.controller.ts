@@ -175,6 +175,18 @@ export class ContentController {
     return this.contentService.createPoll(id, body, user);
   }
 
+  @Patch("comments/:id/poll")
+  @UseGuards(JwtAuthGuard)
+  updatePoll(@Param("id") id: string, @Body() body: CreatePollDto, @CurrentUser() user: User) {
+    return this.contentService.updatePoll(id, body, user);
+  }
+
+  @Delete("comments/:id/poll")
+  @UseGuards(JwtAuthGuard)
+  deletePoll(@Param("id") id: string, @CurrentUser() user: User) {
+    return this.contentService.deletePoll(id, user);
+  }
+
   @Post("polls/:id/vote")
   @UseGuards(JwtAuthGuard)
   votePoll(@Param("id") id: string, @Body() body: VotePollDto, @CurrentUser() user: User) {

@@ -110,7 +110,9 @@ describe("topluluk ve ilgili kullanıcı gereksinimleri", () => {
 
     const tabs = await screen.findByRole("tablist");
     const tabLabels = within(tabs).getAllByRole("button").map((button) => button.textContent?.trim());
-    expect(tabLabels.slice(0, 2)).toEqual(["Yeni üyeler", "Popüler"]);
+    // 28/11 #61: sekme sırası; "Guest lists" her zaman görünür; varsayılan sekme yine "Yeni üyeler".
+    expect(tabLabels).toEqual(["Takip ettiklerim", "Guest lists", "En uyumlularım", "Popüler", "Doğum günü", "Yeni üyeler"]);
+    expect(within(tabs).getByRole("button", { name: "Yeni üyeler" })).toHaveClass("active");
     expect(await screen.findByRole("link", { name: "@ada" })).toHaveAttribute("href", "/users/ada");
     expect(screen.queryByText("Profili gör")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Takip et" }).length).toBeGreaterThan(0);

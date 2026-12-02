@@ -24,7 +24,7 @@ import {
   Max,
   MinLength,
 } from "class-validator";
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 
 export class EventQueryDto {
   @IsOptional()
@@ -209,6 +209,8 @@ export class CreateEventDto {
   @IsUrl()
   externalRegistrationUrl?: string;
 
+  // 28/11 #30: çevrim içi ve hibrit etkinliklerde canlı yayın URL'si opsiyoneldir; boş değer "belirtilmedi" (null) sayılır.
+  @Transform(({ value }) => (typeof value === "string" && !value.trim() ? null : typeof value === "string" ? value.trim() : value))
   @IsOptional() @IsUrl() liveUrl?: string | null;
   @IsOptional() @IsString() @MaxLength(3000) timeline?: string;
   @IsOptional() @IsArray() lineup?: Array<{

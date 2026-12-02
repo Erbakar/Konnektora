@@ -1,4 +1,4 @@
-import { visibleLocation } from "../common/privacy-context";
+import { audienceAllows, audienceForViewer, privacyContext, visibleLocation } from "../common/privacy-context";
 import { assessInvitees } from "../common/invite-assessment";
 import { targetVisible } from "../notifications/activity-events";
 import { memberCompatibility } from "../common/compatibility";
@@ -28,6 +28,18 @@ const memberSelect = {
   privacySettings: { select: { profileNameAudience: true, demographicsAudience: true, locationAudience: true, addressAudience: true } },
   interestTags: { select: { tagId: true } }
 } as const;
+
+/** 28/11 #61: istemcinin gönderdiği yerel tarih (YYYY-MM-DD); yoksa İstanbul saatine göre bugün. */
+export function birthdayBaseDate(raw?: string, now = new Date()) {
+  if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const parsed = new Date(`${raw}T00:00:00.000Z`);
+    if (Number.isFinite(parsed.getTime()) && Math.abs(parsed.getTime() - now.getTime()) < 3 * 86_400_000) return parsed;
+  }
+  const local = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return new Date(`${local}T00:00:00.000Z`);
+}
+
+const isoDay = (value: Date) => value.toISOString().slice(0, 10);
 
 @Injectable()
 export class SocialService {
@@ -157,6 +169,59 @@ export class SocialService {
       ]);
     }
     return { ok: true as const, following: false };
+  }
+
+  /**
+   * 28/11 #61: "Doğum günü" sekmesi. Ziyaretçinin yerel tarihine göre bugün doğanlar; yoksa yarın doğanlar.
+   * Yalnız doğum tarihi kayıtlı ve "Yaş ve cinsiyet görünürlüğü" ziyaretçiyi kapsayan üyeler listelenir.
+   * Sıralama: 1) takip edilenler, 2) ziyaretçinin herhangi bir Guest List'inde olanlar, 3) diğerleri.
+   */
+  async birthdays(userId: string, rawDate?: string) {
+    const today = birthdayBaseDate(rawDate);
+    const tomorrow = new Date(today.getTime() + 86_400_000);
+    const [ownTags, follows, guestListMembers, context] = await Promise.all([
+      this.prisma.userInterestTag.findMany({ where: { userId }, select: { tagId: true } }),
+      this.prisma.userFollow.findMany({ where: { followerId: userId }, select: { followingId: true } }),
+      this.prisma.guestListMember.findMany({ where: { guestList: { ownerId: userId } }, select: { userId: true } }),
+      audienceForViewer(this.prisma, userId),
+    ]);
+    const followingIds = new Set(follows.map((item) => item.followingId));
+    const guestIds = new Set(guestListMembers.map((item) => item.userId));
+    const ownTagIds = new Set(ownTags.map((item) => item.tagId));
+    const load = async (day: Date) => {
+      const ids = await this.birthdayUserIds(day);
+      const candidates = ids.filter((id) => id !== userId);
+      if (!candidates.length) return [];
+      const members = await this.prisma.user.findMany({
+        where: { id: { in: candidates }, status: "active", role: { in: MEMBER_ROLES }, accountType: "individual", birthDate: { not: null } },
+        select: memberSelect,
+        take: 1000,
+      });
+      const rank = (id: string) => (followingIds.has(id) ? 0 : guestIds.has(id) ? 1 : 2);
+      return members
+        .filter((member) => audienceAllows(member.id, member.privacySettings?.demographicsAudience ?? "everybody", context))
+        .sort((a, b) => rank(a.id) - rank(b.id) || b.followerCount - a.followerCount || (a.username ?? a.name).localeCompare(b.username ?? b.name, "tr"))
+        .map((member) => ({ ...privacyContext.run(context, () => this.toMemberCard(member, ownTagIds, followingIds.has(member.id))), birthDate: member.birthDate, gender: member.gender ?? null }));
+    };
+    const todayMembers = await load(today);
+    const tomorrowMembers = todayMembers.length ? [] : await load(tomorrow);
+    return { today: isoDay(today), tomorrow: isoDay(tomorrow), todayMembers, tomorrowMembers };
+  }
+
+  /** Ay/gün eşleşmesi (29 Şubat doğumlular artık yıl olmayan yıllarda 28 Şubat'ta listelenir). */
+  private async birthdayUserIds(day: Date) {
+    const month = day.getUTCMonth() + 1;
+    const date = day.getUTCDate();
+    const year = day.getUTCFullYear();
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    const includeLeapDay = month === 2 && date === 28 && !leap;
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM users
+      WHERE birth_date IS NOT NULL AND status = 'active'
+        AND ((EXTRACT(MONTH FROM birth_date) = ${month} AND EXTRACT(DAY FROM birth_date) = ${date})
+          OR (${includeLeapDay} AND EXTRACT(MONTH FROM birth_date) = 2 AND EXTRACT(DAY FROM birth_date) = 29))
+      LIMIT 5000`;
+    return rows.map((row) => row.id);
   }
 
   private toMemberCard(user: { id: string; name: string; username: string | null; accountType: string; city: string | null; country: string | null; followerCount: number; gender?: string | null; birthDate?: Date | null; createdAt?: Date; uploadedMedia?: Array<{ url: string }>; companyName?: string | null; privacySettings?: { profileNameAudience?: string; demographicsAudience: string; locationAudience?: string; addressAudience?: string } | null; interestTags: { tagId: string }[] }, ownTags: Set<string>, following: boolean) {

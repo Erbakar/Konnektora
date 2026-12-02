@@ -43,3 +43,13 @@ it("uses revision time for a newly followed lineup tag and ignores unrelated edi
  const db=database(); db.eventRevision.findMany.mockResolvedValue([{id:"rev",createdAt:now,actorId:"owner",before:{tagIds:["old"]},after:{tagIds:["old","new"]},event:{...event,tags:[{tagId:"new",tag:{id:"new",name:"DJ",slug:"dj"}}]}},{id:"other",createdAt:now,before:{tagIds:["new"]},after:{tagIds:["new"]},event:{...event,tags:[{tagId:"new",tag:{id:"new",name:"DJ",slug:"dj"}}]}}]);
  const result=await additionalActivities(db as never,"viewer",[],{});expect(result).toHaveLength(1);expect(result[0]).toMatchObject({action:"Takip ettiğiniz etiket etkinliğe eklendi",occurredAt:now,tags:[{slug:"dj"}]});
 });
+
+it("28/11 #23 #21: place post cards carry district/province; followed event cards show the live description", async () => {
+ const db = database(); db.contentComment.findMany.mockResolvedValue([{ id: "comment", targetType: "place", targetId: "place", authorId: "actor", author: actor, createdAt: now, body: "Selam" }]);
+ db.place.findMany.mockResolvedValue([{ id: "place", name: "Moda", slug: "moda", city: "Kadıköy", region: "İstanbul", country: "Türkiye", members: [], createdById: "owner" }]);
+ const placeCards = await additionalActivities(db as never, undefined, [], {});
+ expect(placeCards[0]).toMatchObject({ activityId: "comment-comment", kind: "place", city: "Kadıköy", region: "İstanbul", country: "Türkiye" });
+ const db2 = database(); db2.event.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...event, summary: "Eski özet", description: "Güncel açıklama", createdBy: actor }]).mockResolvedValueOnce([]);
+ const eventCards = await additionalActivities(db2 as never, "viewer", [], {});
+ expect(eventCards[0]).toMatchObject({ action: "Etkinlik oluşturuldu", subtitle: "Güncel açıklama" });
+});

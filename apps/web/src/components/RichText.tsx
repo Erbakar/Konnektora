@@ -2,8 +2,9 @@ import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { parseRichText } from "@konnektora/shared";
 
-export function RichText({ text, hideEmbeddableUrls = false }: { text: string; hideEmbeddableUrls?: boolean }) {
-  const plainText = /<[^>]+>/.test(text)
+/** HTML içerikli metni RichText'in gösterdiği düz metne çevirir (kısaltma hesapları için de kullanılır). */
+export function richTextPlainText(text: string) {
+  return /<[^>]+>/.test(text)
     ? new DOMParser()
         .parseFromString(
           text
@@ -13,6 +14,10 @@ export function RichText({ text, hideEmbeddableUrls = false }: { text: string; h
         )
         .body.textContent?.trim() ?? text
     : text;
+}
+
+export function RichText({ text, hideEmbeddableUrls = false }: { text: string; hideEmbeddableUrls?: boolean }) {
+  const plainText = richTextPlainText(text);
   const displayText = hideEmbeddableUrls
     ? plainText.replace(/https?:\/\/[^\s]+/gi, (match, offset: number, source: string) => {
         const url = match.replace(/[),.!?;:]+$/g, "");

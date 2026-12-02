@@ -18,6 +18,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { SmsService } from "../sms/sms.service";
 import { RefundTicketOrderDto, TransferTicketsDto } from "./tickets.dto";
 import { ManageTicketTypeDto } from "./tickets.dto";
+import { redeemCouponReservation, reserveCoupon } from "./coupons.service";
 
 @Injectable()
 export class TicketsService {
@@ -33,7 +34,7 @@ export class TicketsService {
   async createType(eventId: string, input: ManageTicketTypeDto, actor: User) { await this.ensureManager(eventId, actor.id); await this.validatePlatform(input, actor); const type = await this.prisma.eventTicketType.create({ data: { eventId, ...this.typeData(input) } }); return this.presentType(type); }
   async updateType(eventId: string, id: string, input: ManageTicketTypeDto, actor: User) { await this.ensureManager(eventId, actor.id); await this.validatePlatform(input, actor); const existing = await this.prisma.eventTicketType.findFirst({ where: { id, eventId } }); if (!existing) throw new NotFoundException("Bilet türü bulunamadı."); if (input.capacity < existing.soldCount) throw new BadRequestException(`${existing.soldCount} satılmış bilet olduğundan, minimum bilet kapasitesi bu rakam veya üzeri olmalıdır.`); const type = await this.prisma.eventTicketType.update({ where: { id }, data: this.typeData(input) }); return this.presentType(type); }
 
-  async purchase(ticketTypeId: string, quantity: number, buyer: User) {
+  async purchase(ticketTypeId: string, quantity: number, buyer: User, couponCode?: string) {
     const type = await this.prisma.eventTicketType.findUnique({ where: { id: ticketTypeId }, include: { event: { select: { id: true, title: true, slug: true, status: true, visibility: true, createdById: true, startsAt: true, endsAt: true, format: true, locationName: true, locationAddress: true, city: true, country: true, liveUrl: true } } } });
     if (!type || type.event.status !== "published" || type.status !== "active") throw new NotFoundException("Satıştaki bilet bulunamadı.");
     // 17/10 #14: gizli etkinliğin biletini yalnız etkinliği görebilenler satın alabilir.
@@ -48,14 +49,20 @@ export class TicketsService {
       if ((purchased._sum.quantity ?? 0) + quantity > type.perUserLimit) throw new BadRequestException(`Bu bilet türünde kişi başı en fazla ${type.perUserLimit} bilet alınabilir.`);
     }
     if (type.soldCount + quantity > type.capacity) throw new BadRequestException(`Bu kategoride ${Math.max(0, type.capacity - type.soldCount)} adet bilet kalmıştır.`);
-    const total = Number(type.price) * quantity;
-    if (total > 0) requireSandboxEnvironment();
+    const listTotal = Number(type.price) * quantity;
+    const coupon = couponCode?.trim() ? couponCode : undefined;
+    if (listTotal > 0 && !coupon) requireSandboxEnvironment();
     const qrTokens = Array.from({ length: quantity }, () => randomUUID());
     const order = await this.prisma.$transaction(async (tx) => {
       const reserved = await tx.eventTicketType.updateMany({ where: { id: type.id, status: "active", soldCount: { lte: type.capacity - quantity } }, data: { soldCount: { increment: quantity }, ...(type.soldCount + quantity === type.capacity ? { status: "sold_out" } : {}) } });
       if (!reserved.count) throw new BadRequestException("Biletler az önce tükendi.");
+      // 28/11 #41: kupon sipariş oluşturulurken rezerve edilir; ödeme başarısız olursa işlem geri alınır ve kupon hakkı serbest kalır.
+      const couponReservation = coupon ? await reserveCoupon(tx, { ticket: type, quantity, userId: buyer.id, code: coupon, now }) : null;
+      const total = couponReservation ? couponReservation.pricing.total : listTotal;
+      // 28/11 #41: 0,00 tutarlı sepet kart/ödeme adımı olmadan tamamlanır.
+      if (total > 0 && coupon) requireSandboxEnvironment();
       const { fee, net } = ticketAmounts(total);
-      const payment = total > 0 && type.salesPlatform === "konnektora" ? await tx.paymentTransaction.create({ data: { eventId: type.eventId, payerId: buyer.id, payeeId: type.event.createdById!, grossAmount: total, platformFee: fee, netAmount: net, currency: type.currency, status: PaymentStatus.succeeded, provider: "sandbox", providerRef: `sandbox_${randomUUID()}`, idempotencyKey: `ticket_${randomUUID()}`, paidAt: now, metadata: { ticketTypeId: type.id, quantity } } }) : null;
+      const payment = total > 0 && type.salesPlatform === "konnektora" ? await tx.paymentTransaction.create({ data: { eventId: type.eventId, payerId: buyer.id, payeeId: type.event.createdById!, grossAmount: total, platformFee: fee, netAmount: net, currency: type.currency, status: PaymentStatus.succeeded, provider: "sandbox", providerRef: `sandbox_${randomUUID()}`, idempotencyKey: `ticket_${randomUUID()}`, paidAt: now, metadata: { ticketTypeId: type.id, quantity, ...(couponReservation ? { couponId: couponReservation.coupon.id, couponCode: couponReservation.coupon.code, subtotal: couponReservation.pricing.subtotal, discount: couponReservation.pricing.discount } : {}) } } }) : null;
       if (payment) {
         await tx.financialAccount.upsert({ where: { userId: type.event.createdById! }, create: { userId: type.event.createdById!, preferredCurrency: type.currency }, update: {} });
         const credited = await tx.financialAccount.updateMany({ where: { userId: type.event.createdById!, preferredCurrency: type.currency }, data: { heldBalance: { increment: payment.netAmount } } });
@@ -63,10 +70,11 @@ export class TicketsService {
         await accrueTicketCommission(tx, payment);
       }
       const created = await tx.eventTicketOrder.create({ data: { eventId: type.eventId, ticketTypeId: type.id, buyerId: buyer.id, paymentId: payment?.id, quantity, unitPrice: type.price, totalAmount: total, currency: type.currency, status: TicketOrderStatus.paid, purchasedAt: now, eventStartsAtSnapshot: type.event.startsAt, eventEndsAtSnapshot: type.event.endsAt, eventLocationSnapshot: this.eventLocationSignature(type.event), tickets: { create: qrTokens.map((token) => ({ eventId: type.eventId, ticketTypeId: type.id, ownerId: buyer.id, qrToken: token, qrTokenHash: this.hashToken(token) })) } }, include: { tickets: true } });
+      if (couponReservation) await redeemCouponReservation(tx, couponReservation.redemption.id, created.id, now);
       await tx.eventParticipant.upsert({ where: { eventId_userId: { eventId: type.eventId, userId: buyer.id } }, create: { eventId: type.eventId, userId: buyer.id, status: "accepted", role: "attendee" }, update: { status: "accepted" } });
       return created;
     });
-    return { ...order, totalAmount: Number(order.totalAmount), unitPrice: Number(order.unitPrice), tickets: order.tickets.map((ticket, index) => ({ ...ticket, qrPayload: `konnektora-ticket:${ticket.id}:${qrTokens[index]}` })) };
+    return { ...order, totalAmount: Number(order.totalAmount), unitPrice: Number(order.unitPrice), subtotalAmount: listTotal, discountAmount: Math.max(0, Math.round((listTotal - Number(order.totalAmount)) * 100) / 100), tickets: order.tickets.map((ticket, index) => ({ ...ticket, qrPayload: `konnektora-ticket:${ticket.id}:${qrTokens[index]}` })) };
   }
 
   async mine(userId: string) {

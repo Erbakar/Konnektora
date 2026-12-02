@@ -25,6 +25,43 @@ describe("SocialService", () => {
     return { service: new SocialService(prisma as never), prisma };
   };
 
+  describe("28/11 #61 birthdays", () => {
+    const member = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, username: id, accountType: "individual", companyName: null, city: null, country: "TR", followerCount: 1, gender: "female", birthDate: new Date("2000-11-28T00:00:00Z"), createdAt: new Date(), uploadedMedia: [], privacySettings: null, interestTags: [], ...extra });
+    const setup = () => {
+      const { service, prisma } = createService();
+      const extra = prisma as unknown as Record<string, unknown>;
+      extra.guestListMember = { findMany: jest.fn().mockResolvedValue([{ userId: "guest" }]) };
+      extra.$queryRaw = jest.fn();
+      prisma.userInterestTag.findMany.mockResolvedValue([]);
+      prisma.userBlock.findMany.mockResolvedValue([]);
+      // viewer follows "friend"; "friend" and "fan" follow the viewer (used by the audience graph)
+      prisma.userFollow.findMany.mockImplementation(async (query: { where: { followerId?: string; followingId?: unknown } }) =>
+        query.where.followerId === "viewer" ? [{ followingId: "friend" }] : query.where.followingId === "viewer" ? [{ followerId: "friend" }, { followerId: "fan" }] : []);
+      return { service, prisma, queryRaw: extra.$queryRaw as jest.Mock };
+    };
+
+    it("orders today's birthdays: followed, then guest-listed, then others; hides members whose age audience excludes the viewer", async () => {
+      const { service, prisma, queryRaw } = setup();
+      queryRaw.mockResolvedValueOnce([{ id: "other" }, { id: "guest" }, { id: "friend" }, { id: "hidden" }, { id: "viewer" }]);
+      prisma.user.findMany.mockResolvedValue([member("other", { followerCount: 50 }), member("guest"), member("friend"), member("hidden", { privacySettings: { demographicsAudience: "nobody" } })]);
+      const result = await service.birthdays("viewer", "2026-11-28");
+      expect(result.todayMembers.map((item) => item.id)).toEqual(["friend", "guest", "other"]);
+      expect(result.todayMembers[0]?.birthDate).toEqual(new Date("2000-11-28T00:00:00Z"));
+      expect(result.tomorrowMembers).toEqual([]);
+      expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: { in: ["other", "guest", "friend", "hidden"] } }) }));
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it("falls back to tomorrow when nobody visible has a birthday today", async () => {
+      const { service, prisma, queryRaw } = setup();
+      queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "fan" }]);
+      prisma.user.findMany.mockResolvedValue([member("fan", { privacySettings: { demographicsAudience: "following" } })]);
+      const result = await service.birthdays("viewer", "2026-11-28");
+      expect(result).toEqual(expect.objectContaining({ today: "2026-11-28", tomorrow: "2026-11-29", todayMembers: [] }));
+      expect(result.tomorrowMembers.map((item) => item.id)).toEqual(["fan"]);
+    });
+  });
+
   it("prevents self-following", async () => {
     const { service } = createService();
     await expect(service.follow("user-1", "user-1")).rejects.toBeInstanceOf(BadRequestException);

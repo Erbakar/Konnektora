@@ -158,6 +158,8 @@ import {
   type UserMessageType,
   type UserBlock,
 } from "@konnektora/shared";
+// 28/11 #1: trend aramalar (ayrı satır, birleştirmede çakışmasın diye)
+import { searchTrendingSchema, type SearchTrending } from "@konnektora/shared";
 import { z } from "zod";
 import { mockEvents, mockTags } from "./mockData";
 
@@ -292,6 +294,7 @@ export type ProfileUpdateInput = {
   gender?: "male" | "female";
   birthDate?: string;
   website?: string;
+  websites?: string[];
   companyName?: string;
   tradeName?: string;
   companyType?: string;
@@ -6797,7 +6800,7 @@ function createMockProfileVerification(
     userId: session.id,
     referenceMediaId: listMockProfileMedia()[0]?.id ?? createId(),
     selfieUrl: "private-demo-selfie.jpg",
-    challenge: String(options.body.get("challenge") || "blink"),
+    challenge: String(options.body.get("challenges") || options.body.get("challenge") || "blink"),
     status: "approved",
     provider: "development_simulator",
     faceMatchScore: 0.98,
@@ -8345,6 +8348,19 @@ export function submitProfileVerification(
     body,
   });
 }
+/** 28/11 #22: sıralı hareket görevlerinin kareleri tek istekte gönderilir; karar anında döner. */
+export function submitProfileVerificationSequence(
+  frames: Array<{ challenge: "blink" | "smile" | "turn_left" | "turn_right"; blob: Blob }>,
+): Promise<ProfileVerificationStatus> {
+  const body = new FormData();
+  frames.forEach((frame, index) => body.append("frames", frame.blob, `verification-${index + 1}.jpg`));
+  body.append("challenges", frames.map((frame) => frame.challenge).join(","));
+  return requestJson("/profile/verification", profileVerificationStatusSchema, {
+    auth: "user",
+    method: "POST",
+    body,
+  });
+}
 export function listProfileVerifications(
   status?: "pending" | "approved" | "rejected",
 ): Promise<ProfileVerificationRequest[]> {
@@ -9377,6 +9393,7 @@ export const contentPollSummarySchema = z.object({
   allowOpenAnswer: z.boolean(),
   audience: z.enum(["everyone", "participants"]).or(z.string()),
   closesAt: z.string().nullable(),
+  customClosesAt: z.string().nullable().optional(),
   closed: z.boolean(),
   canVote: z.boolean(),
   viewerVoted: z.boolean(),
@@ -10584,11 +10601,12 @@ export function listEventTicketTypes(
 export function purchaseEventTickets(
   ticketTypeId: string,
   quantity: number,
+  couponCode?: string,
 ): Promise<unknown> {
   return requestJson(`/ticket-types/${ticketTypeId}/purchase`, z.any(), {
     auth: "user",
     method: "POST",
-    body: JSON.stringify({ quantity }),
+    body: JSON.stringify(couponCode ? { quantity, couponCode } : { quantity }),
   });
 }
 export function listOwnedTickets(): Promise<OwnedTicketOrder[]> {
@@ -11375,4 +11393,161 @@ export function uploadTagCommentMediaWithProgress(commentId: string, file: File,
   const form = new FormData();
   form.set("file", normalizeMediaFile(file));
   return uploadFormWithProgress(`/tags/comments/${commentId}/media`, form, z.unknown(), onProgress);
+}
+
+/** 28/11 #2, #3: ana gönderi düzenlenirken anket güncellenir ya da kaldırılır (oy kuralları API'de). */
+export function updateContentPoll(commentId: string, input: Omit<ContentPollInput, "closesAt"> & { closesAt?: string | null }): Promise<ContentPollSummary> {
+  return requestJson(`/comments/${commentId}/poll`, contentPollSummarySchema, { auth: "user", method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function deleteContentPoll(commentId: string): Promise<{ ok: boolean }> {
+  return requestJson(`/comments/${commentId}/poll`, z.object({ ok: z.boolean() }), { auth: "user", method: "DELETE" });
+}
+/** 28/11 #31: Kampanyalar — kişisel ilerleme ve Backoffice Instagram kampanyası. */
+const campaignProgressSchema = z.object({ accountType: z.enum(["individual", "corporate"]), phoneVerified: z.boolean(), validInvites: z.number(), signups: z.number(), rewards: z.array(z.object({ tier: z.string(), plan: z.string(), months: z.number(), expiresAt: z.string(), createdAt: z.string() })) });
+export type CampaignProgress = z.infer<typeof campaignProgressSchema>;
+export function getCampaignProgress() { return requestJson("/campaigns/me", campaignProgressSchema, { auth: "user" }); }
+const campaignRewardSchema = z.object({ id: z.string(), userId: z.string(), tier: z.string(), plan: z.string(), months: z.number(), expiresAt: z.string(), grantedById: z.string().nullable(), note: z.string().nullable(), createdAt: z.string() });
+export function grantInstagramCampaign(userId: string, note?: string) { return requestJson(`/admin/campaigns/instagram/${userId}`, campaignRewardSchema, { auth: "admin", method: "POST", body: JSON.stringify(note ? { note } : {}) }); }
+export function listCampaignRewards() { return requestJson("/admin/campaigns/rewards", z.array(campaignRewardSchema), { auth: "admin" }); }
+/** 28/11 #1: "Trend aramalar" listesi; okunamazsa boş liste (arama kutusu yine çalışır). */
+export async function listTrendingSearches(): Promise<SearchTrending> {
+  try { return await requestJson("/discover/search/trending", searchTrendingSchema, { auth: "user" }); } catch { return { items: [] }; }
+}
+/** 28/11 #1: başlık araması / arama sayfasındaki aramayı trend için kaydeder; hata kullanıcıya yansımaz. */
+export async function logSearchQuery(query: string, source: "header" | "search_page"): Promise<void> {
+  const q = query.trim().slice(0, 100);
+  if (q.replace(/^[@#]+/, "").length < 2) return;
+  try { await requestJson("/discover/search/log", z.unknown(), { auth: "user", method: "POST", body: JSON.stringify({ q, source }) }); } catch { /* kayıt isteğe bağlı */ }
+}
+// 28/11 #41: promosyon & indirim kuponları.
+export type CouponDiscountType = "percent" | "fixed" | "free_ticket";
+export type EventCouponInput = {
+  id?: string;
+  name: string;
+  code: string;
+  description?: string;
+  status: "active" | "inactive";
+  discountType: CouponDiscountType;
+  discountPercent?: number;
+  discountAmount?: number;
+  currency?: string;
+  totalUsageLimit?: number;
+  perUserTicketLimit?: number;
+  minPurchaseAmount?: number;
+  minTicketCount?: number;
+  validFrom?: string;
+  validUntil?: string;
+};
+const eventCouponSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  code: z.string(),
+  description: z.string().nullable().optional(),
+  status: z.enum(["active", "inactive"]),
+  discountType: z.enum(["percent", "fixed", "free_ticket"]),
+  discountPercent: z.number().nullable().optional(),
+  discountAmount: z.number().nullable().optional(),
+  currency: z.string().nullable().optional(),
+  totalUsageLimit: z.number().nullable().optional(),
+  perUserTicketLimit: z.number().nullable().optional(),
+  minPurchaseAmount: z.number().nullable().optional(),
+  minTicketCount: z.number().nullable().optional(),
+  validFrom: z.string().nullable().optional(),
+  validUntil: z.string().nullable().optional(),
+  usageCount: z.number(),
+  orders: z.number(),
+  ticketsSold: z.number(),
+  discountTotal: z.number(),
+  revenue: z.number(),
+});
+export type EventCoupon = z.infer<typeof eventCouponSchema>;
+const eventCouponListSchema = z.object({
+  coupons: z.array(eventCouponSchema),
+  summary: z.object({
+    orders: z.number(),
+    ticketsSold: z.number(),
+    subtotal: z.number(),
+    discountTotal: z.number(),
+    discountPercent: z.number(),
+    revenue: z.number(),
+    currency: z.string().nullable(),
+    currencies: z.array(z.string()),
+  }),
+});
+export type EventCouponList = z.infer<typeof eventCouponListSchema>;
+export function listEventCoupons(eventId: string): Promise<EventCouponList> {
+  return requestJson(`/events/${eventId}/coupons`, eventCouponListSchema, { auth: "user" });
+}
+export function syncEventCoupons(eventId: string, coupons: EventCouponInput[]): Promise<EventCouponList> {
+  return requestJson(`/events/${eventId}/coupons`, eventCouponListSchema, { auth: "user", method: "PUT", body: JSON.stringify({ coupons }) });
+}
+const couponQuoteSchema = z.object({ couponId: z.string(), code: z.string(), name: z.string(), discountType: z.string(), subtotal: z.number(), discount: z.number(), total: z.number(), currency: z.string() });
+export type CouponQuote = z.infer<typeof couponQuoteSchema>;
+export function quoteTicketCoupon(ticketTypeId: string, code: string, quantity: number): Promise<CouponQuote> {
+  return requestJson(`/ticket-types/${ticketTypeId}/coupon-quote`, couponQuoteSchema, { auth: "user", method: "POST", body: JSON.stringify({ code, quantity }) });
+}
+/** 28/11 #15: sesli mesaj; ses dosyası mevcut medya deposuna yüklenir, süre ve dalga formu mesajla saklanır. */
+export function sendVoiceMessageWithProgress(recipientId: string, audio: File, options: { durationMs: number; peaks: number[]; replyToId?: string }, onProgress?: (percent: number) => void): Promise<PrivateChatMessage> {
+  const form = new FormData();
+  form.set("recipientId", recipientId);
+  form.set("body", "");
+  if (options.replyToId) form.set("replyToId", options.replyToId);
+  form.set("audioDurationMs", String(Math.round(options.durationMs)));
+  form.set("audioPeaks", JSON.stringify(options.peaks));
+  form.set("attachment", audio);
+  return uploadFormWithProgress("/me/private-messages", form, privateChatMessageSchema, onProgress);
+}
+
+/** 28/11 #15.2.5: sesli mesajı AI ile yazıya dönüştürür. */
+export function transcribeVoiceMessage(id: string): Promise<{ id: string; transcript: string }> {
+  return requestJson(`/me/private-messages/${id}/transcribe`, z.object({ id: z.string(), transcript: z.string() }), { auth: "user", method: "POST" });
+}
+
+/** 28/11 #5: mesaj düzenlemede metinle birlikte mesajın kendi medyası da kaldırılabilir. */
+export function editPrivateMessageWithMedia(id: string, input: { body: string; removeAttachment?: boolean }): Promise<PrivateChatMessage> {
+  return requestJson(`/me/private-messages/${id}`, privateChatMessageSchema, { auth: "user", method: "PATCH", body: JSON.stringify(input) });
+}
+
+/** 28/11 #43: "Paylaş" penceresinden içeriği özel mesajla gönderir. */
+export function sharePrivateMessage(recipientId: string, input: { body: string; sharedType: string; sharedId: string }): Promise<PrivateChatMessage> {
+  const form = new FormData();
+  form.set("recipientId", recipientId);
+  form.set("body", input.body);
+  form.set("sharedType", input.sharedType);
+  form.set("sharedId", input.sharedId);
+  return requestJson("/me/private-messages", privateChatMessageSchema, { auth: "user", method: "POST", body: form });
+}
+
+/**
+ * 28/11 #42: Postane'deki "Cihaz bildirimleri" kutusundan etkinleştirildiğinde "Özel mesaj" bildirimi "Kapalı" ise
+ * "Yalnız push" yapılır; başka bir değer seçiliyse dokunulmaz. Güncellenecek tercih ya da null döner.
+ */
+export function privateMessagePreferenceAfterDevicePush(preferences: NotificationPreference[]): NotificationPreference | null {
+  const current = preferences.find((item) => item.topic === "private_message");
+  return current?.channel === "none" ? { topic: "private_message", channel: "push" } : null;
+}
+export async function enablePrivateMessagePushIfOff(): Promise<boolean> {
+  const next = privateMessagePreferenceAfterDevicePush(await getNotificationPreferences());
+  if (!next) return false;
+  await updateNotificationPreferences([next]);
+  return true;
+}
+/** 28/11 #61: "Doğum günü" sekmesi — ziyaretçinin yerel bugünü ve (bugün kimse yoksa) yarını. */
+export const memberBirthdaysSchema = z.object({
+  today: z.string(),
+  tomorrow: z.string(),
+  todayMembers: memberCardsSchema,
+  tomorrowMembers: memberCardsSchema,
+});
+export type MemberBirthdays = z.infer<typeof memberBirthdaysSchema>;
+export function listBirthdayMembers(date: string): Promise<MemberBirthdays> {
+  if (isMockApiMode) return Promise.resolve({ today: date, tomorrow: date, todayMembers: [], tomorrowMembers: [] });
+  return requestJson(`/social/birthdays?date=${encodeURIComponent(date)}`, memberBirthdaysSchema, { auth: "user" });
+}
+
+/** 28/11 #55: tarayıcıda yüklenemeyen YouTube / SoundCloud gömmesini bildirir (sunucu oEmbed ile doğrular). */
+export function reportBrokenEmbed(input: { commentId: string; url: string }) {
+  if (isMockApiMode) return Promise.resolve({ ok: true });
+  return requestJson("/automations/embed-reports", z.object({ ok: z.boolean() }).passthrough(), { auth: "user", method: "POST", body: JSON.stringify(input) });
 }

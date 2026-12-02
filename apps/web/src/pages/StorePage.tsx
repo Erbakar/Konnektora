@@ -64,5 +64,7 @@ export function StorePage() {
     {audience === "corporate" ? <p>{t("Ücretli bilet satışlarında, ödeme sağlayıcısının işlem ücreti dahil toplam komisyon %5’tir. Ücretli biletli etkinlikler için etkinlik oluşturma kotası uygulanmaz; davetler sınırsızdır.", "The total commission on paid ticket sales is 5%, including the payment provider’s processing fee. Paid ticket events are exempt from event creation quotas and have unlimited invitations.")}</p> : null}
     <h2>{t("Ek hizmetler (yakında)", "Additional services (coming soon)")}</h2>
     <section>{extras.map(([name, price, description]) => <article key={name}><h3>{name} <small>{t("(yakında)", "(coming soon)")}</small></h3><strong>{price}</strong><p>{description}</p></article>)}</section>
+    {/* 28/11 #31: Kampanyalar sayfasına yönlendiren yeşil pencere. */}
+    <aside className="store-campaigns-box" aria-labelledby="store-campaigns-title"><div><h2 id="store-campaigns-title">{t("Kampanyalar", "Campaigns")}</h2><p>{t("Hediye Konnektora paketleri için kampanyalar sayfamızdaki duyuruları takip edin.", "Follow the announcements on our campaigns page for gift Konnektora plans.")}</p></div><Link className="store-campaigns-cta" to="/kampanyalar">{t("Bak", "View")}</Link></aside>
   </div>;
 }

@@ -9,11 +9,11 @@ import {
   Query,
   Res,
   StreamableFile,
-  UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
+import { FileFieldsInterceptor } from "@nestjs/platform-express";
 import { User } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { memoryStorage } from "multer";
@@ -42,9 +42,10 @@ export class ProfileVerificationController {
   @Post("profile/verification")
   @UseGuards(JwtAuthGuard)
   @UseInterceptors(
-    FileInterceptor("selfie", {
+    // 28/11 #22: "frames" = sıralı hareket görevlerinin kareleri; "selfie" eski tek kareli istemciler için.
+    FileFieldsInterceptor([{ name: "selfie", maxCount: 1 }, { name: "frames", maxCount: 4 }], {
       storage: memoryStorage(),
-      limits: { fileSize: 5 * 1024 * 1024 },
+      limits: { fileSize: 5 * 1024 * 1024, files: 5 },
       fileFilter: (_request, file, callback) =>
         callback(
           file.mimetype === "image/jpeg"
@@ -55,12 +56,16 @@ export class ProfileVerificationController {
     }),
   )
   async submit(
-    @UploadedFile() file: Express.Multer.File | undefined,
+    @UploadedFiles() files: { selfie?: Express.Multer.File[]; frames?: Express.Multer.File[] } | undefined,
     @Body() body: CreateProfileVerificationDto,
     @CurrentUser() user: User,
   ) {
-    if (!file) throw new BadRequestException("Kamera karesi bulunamadı.");
-    return this.verification.submit(user.id, `${randomUUID()}.jpg`, body.challenge, new Uint8Array(file.buffer));
+    const frames = (files?.frames ?? []).map((file) => new Uint8Array(file.buffer));
+    const selfie = files?.selfie?.[0];
+    if (!selfie && !frames.length) throw new BadRequestException("Kamera karesi bulunamadı.");
+    const challenges = body.challenges ?? body.challenge;
+    if (!challenges) throw new BadRequestException("Hareket görevi belirtilmedi.");
+    return this.verification.submit(user.id, `${randomUUID()}.jpg`, challenges, selfie ? new Uint8Array(selfie.buffer) : undefined, frames);
   }
 
   @Get("admin/profile-verifications")

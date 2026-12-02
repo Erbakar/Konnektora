@@ -7,6 +7,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { MEMBER_ROLES } from "../common/member-roles";
 import { DiscoveryFeedQueryDto } from "./discovery.dto";
 import { territoryNameVariants } from "../curator-finance/territory";
+import { foldLocation, normalizeSearchText, rankSearchResults, sameCountry } from "./search-ranking";
 
 const userSelect = {
   id: true,
@@ -284,6 +285,8 @@ export class DiscoveryService {
     const rawActivities = [
       ...activityEvents.map((item) => ({
         ...this.eventItem(item),
+        // 28/11 #21: kart her istekte etkinliğin güncel açıklamasını gösterir (özet yalnız açıklama yoksa).
+        subtitle: item.description?.trim() || item.summary,
         action: "Etkinlik oluşturuldu",
         occurredAt: item.createdAt,
         ownerId: item.createdById,
@@ -338,21 +341,33 @@ export class DiscoveryService {
     };
   }
 
-  async search(rawQuery: string, userId?: string) {
-    const query = rawQuery.trim().replace(/^@/, "");
+  /**
+   * Birleşik arama (başlık araması ve arama sayfası). 28/11 #1-6, #47-4: sonuçlar `rankSearchResults` ile
+   * ortak öncelik sırasına dizilir; izleyicinin takip, katılım, profil etiketi ve konum bilgisi burada toplanır.
+   */
+  async search(rawQuery: string, userId?: string, location: { city?: string; country?: string } = {}) {
+    const query = rawQuery.trim().replace(/^[@#]+/, "");
+    const normalizedQuery = normalizeSearchText(query);
     const contains = { contains: query, mode: "insensitive" as const };
-    const blockedIds = await this.blockedUserIds(userId);
-    const [users, tags, events, places] = await Promise.all([
+    const now = new Date();
+    const [blockedIds, viewer, eventVisibility] = await Promise.all([
+      this.blockedUserIds(userId),
+      userId ? safely(() => this.prisma.user.findUnique({ where: { id: userId }, select: { city: true, region: true, country: true } }), null) : Promise.resolve(null),
+      visibleEventWhere(this.prisma, userId),
+    ]);
+    const eventMatch = [{ title: contains }, { summary: contains }, { city: contains }];
+    const [users, tags, currentEvents, pastEvents, places] = await Promise.all([
       this.prisma.user.findMany({
         where: {
           status: "active",
           role: { in: MEMBER_ROLES },
           ...(blockedIds.length ? { id: { notIn: blockedIds } } : {}),
-          OR: [{ name: contains, OR: [{ privacySettings: null }, { privacySettings: { profileNameAudience: "everybody" } }] }, { username: contains }],
+          // Kurumsal hesaplarda ad soyad yerine marka adına bakılır.
+          OR: [{ name: contains, OR: [{ privacySettings: null }, { privacySettings: { profileNameAudience: "everybody" } }] }, { username: contains }, { accountType: "corporate", companyName: contains }],
         },
         select: userSelect,
         orderBy: { followerCount: "desc" },
-        take: 10,
+        take: 20,
       }),
       this.prisma.tag.findMany({
         where: {
@@ -360,16 +375,26 @@ export class DiscoveryService {
           OR: [{ name: contains }, { description: contains }],
         },
         orderBy: { usageCount: "desc" },
-        take: 10,
+        take: 20,
       }),
       this.prisma.event.findMany({
         include: eventActivityRelations,
         where: {
           status: "published",
-          AND: [await visibleEventWhere(this.prisma, userId)],
-          OR: [{ title: contains }, { summary: contains }, { city: contains }],
+          AND: [eventVisibility, { OR: [{ endsAt: { gte: now } }, { endsAt: null, startsAt: { gte: now } }] }],
+          OR: eventMatch,
         },
         orderBy: { startsAt: "asc" },
+        take: 30,
+      }),
+      this.prisma.event.findMany({
+        include: eventActivityRelations,
+        where: {
+          status: "published",
+          AND: [eventVisibility, { OR: [{ endsAt: { lt: now } }, { endsAt: null, startsAt: { lt: now } }] }],
+          OR: eventMatch,
+        },
+        orderBy: { startsAt: "desc" },
         take: 10,
       }),
       this.prisma.place.findMany({
@@ -383,17 +408,94 @@ export class DiscoveryService {
           ],
         },
         orderBy: { followerCount: "desc" },
-        take: 10,
+        take: 20,
       }),
     ]);
-    const items = [
-      ...users.map((item) => this.userItem(item)),
-      ...tags.map((item) => this.tagItem(item)),
+    const events = [...new Map([...(currentEvents ?? []), ...(pastEvents ?? [])].map((item) => [item.id, item])).values()];
+    const userIds = (users ?? []).map((item) => item.id);
+    const eventIds = events.map((item) => item.id);
+    const placeIds = (places ?? []).map((item) => item.id);
+    const tagIds = (tags ?? []).map((item) => item.id);
+    const isCurrent = (event: { startsAt: Date; endsAt?: Date | null }) => (event.endsAt ?? event.startsAt).getTime() >= now.getTime();
+    const currentEventIds = events.filter(isCurrent).map((item) => item.id);
+    const [follows, participations, eventInvites, memberships, placeInvites, profileTags, views] = await Promise.all([
+      userId && userIds.length ? safely(() => this.prisma.userFollow.findMany({ where: { followerId: userId, followingId: { in: userIds } }, select: { followingId: true } }), []) : [],
+      userId && eventIds.length ? safely(() => this.prisma.eventParticipant.findMany({ where: { userId, eventId: { in: eventIds }, OR: [{ status: { in: ["accepted", "attended", "requested", "invited"] } }, { role: { in: ["organizer", "manager"] } }] }, select: { eventId: true } }), []) : [],
+      userId && eventIds.length ? safely(() => this.prisma.eventInvitation.findMany({ where: { inviteeId: userId, eventId: { in: eventIds } }, select: { eventId: true } }), []) : [],
+      userId && placeIds.length ? safely(() => this.prisma.placeMember.findMany({ where: { userId, placeId: { in: placeIds }, OR: [{ status: { in: ["accepted", "pending", "invited"] } }, { role: { in: ["organizer", "manager"] } }] }, select: { placeId: true } }), []) : [],
+      userId && placeIds.length ? safely(() => this.prisma.placeInvitation.findMany({ where: { inviteeId: userId, placeId: { in: placeIds } }, select: { placeId: true } }), []) : [],
+      userId && tagIds.length ? safely(() => this.prisma.userInterestTag.findMany({ where: { userId, tagId: { in: tagIds }, sentiment: { in: ["like", "ok"] } }, select: { tagId: true } }), []) : [],
+      currentEventIds.length ? safely(() => this.prisma.contentView.groupBy({ by: ["targetId"], where: { targetType: "event", targetId: { in: currentEventIds }, createdAt: { gte: new Date(now.getTime() - 72 * 3_600_000) } }, _count: { _all: true } }), []) : [],
+    ]);
+    const followedIds = new Set((follows ?? []).map((row) => row.followingId));
+    const relatedEventIds = new Set([...(participations ?? []), ...(eventInvites ?? [])].map((row) => row.eventId));
+    const relatedPlaceIds = new Set([...(memberships ?? []), ...(placeInvites ?? [])].map((row) => row.placeId));
+    const profileTagIds = new Set((profileTags ?? []).map((row) => row.tagId));
+    const viewCounts = new Map((views ?? []).map((row) => [row.targetId, row._count?._all ?? 0]));
+    // Üyenin ayarlarındaki şehir/ülke; üye değilse (ya da boşsa) istekteki konum (IP / GPS).
+    const viewerCities = new Set([viewer?.city, viewer?.region, viewer?.city || viewer?.region ? undefined : location.city].map(foldLocation).filter(Boolean));
+    const viewerCountry = viewer?.country || location.country;
+    const ranked = rankSearchResults<object>([
+      ...(users ?? []).map((item) => ({ item: this.userItem(item), signals: { kind: "user" as const, exact: normalizeSearchText(item.username) === normalizedQuery, followed: followedIds.has(item.id) } })),
+      ...(tags ?? []).map((item) => ({ item: this.tagItem(item), signals: { kind: "tag" as const, exact: normalizeSearchText(item.name) === normalizedQuery, onProfile: profileTagIds.has(item.id) } })),
       // 26/11 #82: başlık aramasında "Başlangıç @Mekân, İlçe, İl, Ülke" / "İlçe, İl, Ülke" satırı için konum alanları.
-      ...events.map((item) => ({ ...this.eventItem(item), eventFormat: item.format, venueName: item.place?.name?.trim() || item.locationName?.trim() || null, region: item.region ?? null, country: item.country ?? null })),
-      ...places.map((item) => ({ ...this.placeItem(item), region: item.region ?? null })),
-    ];
-    return { query, total: items.length, items };
+      ...events.map((item) => ({
+        item: { ...this.eventItem(item), eventFormat: item.format, venueName: item.place?.name?.trim() || item.locationName?.trim() || null, region: item.region ?? null, country: item.country ?? null },
+        signals: { kind: "event" as const, current: isCurrent(item), related: Boolean(userId) && item.createdById === userId || relatedEventIds.has(item.id), inViewerCountry: sameCountry(item.country, viewerCountry), recentViews: viewCounts.get(item.id) ?? 0 },
+      })),
+      ...(places ?? []).map((item) => ({
+        item: { ...this.placeItem(item), region: item.region ?? null },
+        signals: { kind: "place" as const, related: Boolean(userId) && item.createdById === userId || relatedPlaceIds.has(item.id), inViewerCity: [item.city, item.region].some((value) => viewerCities.has(foldLocation(value))) },
+      })),
+    ]);
+    return { query, total: ranked.length, items: ranked };
+  }
+
+  /** 28/11 #1: başlık araması / arama sayfasında yapılan aramayı "Trend aramalar" için kaydeder. */
+  async logSearch(rawQuery: string, source: "header" | "search_page", userId?: string) {
+    const query = rawQuery.trim().replace(/\s+/g, " ").slice(0, 100);
+    const normalized = normalizeSearchText(query).slice(0, 100);
+    if (normalized.length < 2) return { logged: false };
+    // Aynı üyenin aynı aramayı kısa sürede tekrarlaması trendi şişirmez.
+    if (userId && await this.prisma.searchQueryLog.findFirst({ where: { userId, normalized, createdAt: { gte: new Date(Date.now() - 10 * 60_000) } }, select: { id: true } })) return { logged: false };
+    await this.prisma.searchQueryLog.create({ data: { query: query.replace(/^[@#]+/, "") || query, normalized, userId: userId ?? null, source } });
+    return { logged: true };
+  }
+
+  /** 28/11 #1: "Trend aramalar" — önce son 6 saatte, sonra son 48 saatte en çok arananlar (tekrarsız). */
+  async trendingSearches(limit = 8) {
+    const now = Date.now();
+    // Gizlilik: bir arama ancak en az 2 farklı kişi (üye ya da ayrı ziyaretçi araması) tarafından yapıldıysa trend olur;
+    // tek bir kişinin araması başkalarına gösterilmez.
+    const rows = await this.prisma.searchQueryLog.findMany({
+      where: { createdAt: { gte: new Date(now - 48 * 3_600_000) } },
+      select: { normalized: true, userId: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 20_000,
+    });
+    const top = (hours: number) => {
+      const since = now - hours * 3_600_000;
+      const stats = new Map<string, { count: number; people: Set<string> }>();
+      rows.forEach((row, index) => {
+        if (row.createdAt.getTime() < since) return;
+        const entry = stats.get(row.normalized) ?? { count: 0, people: new Set<string>() };
+        entry.count += 1;
+        entry.people.add(row.userId ?? `guest-${index}`);
+        stats.set(row.normalized, entry);
+      });
+      return [...stats.entries()]
+        .filter(([, entry]) => entry.people.size >= 2)
+        .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+        .slice(0, limit)
+        .map(([normalized, entry]) => ({ normalized, _count: { normalized: entry.count } }));
+    };
+    const [last6, last48] = [top(6), top(48)];
+    const picked: Array<{ normalized: string; count: number; window: "6h" | "48h" }> = [];
+    for (const row of last6) picked.push({ normalized: row.normalized, count: row._count.normalized, window: "6h" });
+    for (const row of last48) if (picked.length < limit && !picked.some((item) => item.normalized === row.normalized)) picked.push({ normalized: row.normalized, count: row._count.normalized, window: "48h" });
+    const labels = picked.length ? await this.prisma.searchQueryLog.findMany({ where: { normalized: { in: picked.map((item) => item.normalized) }, createdAt: { gte: new Date(now - 48 * 3_600_000) } }, distinct: ["normalized"], orderBy: { createdAt: "desc" }, select: { normalized: true, query: true } }) : [];
+    const label = new Map(labels.map((row) => [row.normalized, row.query]));
+    return { items: picked.slice(0, limit).map((item) => ({ query: label.get(item.normalized) ?? item.normalized, count: item.count, window: item.window })) };
   }
 
   private async blockedUserIds(userId?: string) {
@@ -511,4 +613,9 @@ export class DiscoveryService {
 /** Bir yerleşim adını hem şehir/ilçe hem il alanında, eski ve yeni yazımlarıyla ("Istanbul" / "İstanbul") arar. */
 function localityFilter(name: string) {
   return { OR: territoryNameVariants(name).flatMap((value) => [{ city: { equals: value, mode: "insensitive" as const } }, { region: { equals: value, mode: "insensitive" as const } }]) };
+}
+
+/** Sıralama sinyalleri yardımcı bilgidir; okunamazsa arama yine sonuç döndürür. */
+async function safely<T>(run: () => Promise<T> | undefined, fallback: T): Promise<T> {
+  try { return (await run()) ?? fallback; } catch { return fallback; }
 }

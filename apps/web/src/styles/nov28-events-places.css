@@ -1,0 +1,114 @@
+/* 28/11 — Etkinlikler / Mekânlar filtreleri, etkinlik detayı ve canlı yayın bandı. */
+
+/* #9: Mekânlar filtresindeki Ülke/Şehir açılır listeleri odakta değilken panelden taşmaz. */
+.places-filters label,
+.places-filters select {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+.places-filters select {
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+/* #10: ülke seçilmeden şehir listesi pasif görünür. */
+.filters select:disabled {
+  background: #eef1ed;
+  color: #7a857f;
+  cursor: not-allowed;
+}
+
+/* #45: "Filtreleri temizle" iki sayfada da başlığın hemen altında yeşil bağlantı. */
+.filters .clear-filters-link {
+  align-self: start;
+  color: #1d6545;
+  font-weight: 750;
+  margin: -6px 0 0;
+  padding: 4px 0;
+}
+.filters .clear-filters-link:hover {
+  background: transparent;
+  color: #123e2c;
+  text-decoration: underline;
+}
+
+/* #38: Biletler penceresi masaüstünde de ekrana sığar ve kaydırılabilir. */
+.ticket-picker-dialog > div {
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* #52: masaüstünde "daha fazla bilgi" bağlantısı ile etkinlik etiketleri arasında biraz daha boşluk. */
+@media (min-width: 761px) {
+  .detail-page > .detail-more-link {
+    margin-bottom: 10px;
+  }
+}
+
+/* #29: kullanıcının şehrine göre başlangıç saati notu. */
+.event-more-facts .event-viewer-local-start {
+  color: #4a554f;
+  display: block;
+  font-size: 14px;
+  margin-top: 4px;
+}
+
+/* #50: canlı yayın bandı — beyaz zemin, kırmızı çerçeve, metin ve buton yazısı. */
+.live-stream-bar {
+  align-items: center;
+  background: #ffffff;
+  border: 2px solid #d92d20;
+  border-radius: 14px;
+  color: #d92d20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+.live-stream-bar > p {
+  align-items: center;
+  display: flex;
+  font-weight: 750;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.live-stream-bar > p > svg {
+  flex: 0 0 auto;
+}
+.live-stream-bar .live-stream-bar-watch {
+  align-items: center;
+  background: #ffffff;
+  border: 2px solid #d92d20;
+  border-radius: 999px;
+  color: #d92d20;
+  display: inline-flex;
+  font-weight: 800;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 16px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.live-stream-bar .live-stream-bar-watch:hover {
+  background: #fff1f0;
+}
+@media (max-width: 700px) {
+  .live-stream-bar .live-stream-bar-watch {
+    justify-content: center;
+    min-height: 44px;
+    width: 100%;
+  }
+}
+
+/* 28/11 QA: masaüstünde bilet satırları tek hizada kalsın diye Biletler penceresi biraz daha geniş. */
+@media (min-width: 761px) {
+  .ticket-picker-dialog > div {
+    width: min(560px, calc(100vw - 40px));
+    max-width: min(560px, calc(100vw - 40px));
+  }
+}

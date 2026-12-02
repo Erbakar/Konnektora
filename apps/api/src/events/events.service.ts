@@ -1,4 +1,5 @@
 import { audienceAllows } from "../common/privacy-context";
+import { deriveEventSummary, resyncedEventSummary } from "./event-summary";
 import { assessInvitees } from "../common/invite-assessment";
 import { actorLabel, isUndiscoverable, notifyEntityCreated, notifyEntityChanges, notifyUserActivity, notifyMembershipInvite, recordActivity } from "../notifications/activity-events";
 import { ticketSalesEligibility, ticketSalesRequirement } from "../common/ticket-sales-eligibility";
@@ -36,6 +37,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { canUseAdvancedAnalytics, canUseGuestListPlan } from "../common/analytics-access";
 import { SmsService } from "../sms/sms.service";
+import { recordCampaignInvites, safeCampaign } from "../campaigns/campaign-engine";
 import {
   CreateEventDto,
   CheckInDecisionDto,
@@ -102,12 +104,19 @@ export class EventsService {
     }
 
     if (query.q) {
+      // 28/11 #44: arama; mekân adı, etkinlik etiketleri ve program (line-up) satırlarındaki etiket adlarıyla da eşleşir.
+      const tagText = query.q.trim().replace(/^#+/, "") || query.q;
+      const lineupEventIds = await this.lineupSearchEventIds(tagText);
       andFilters.push({
         OR: [
           { title: { contains: query.q, mode: "insensitive" } },
           { summary: { contains: query.q, mode: "insensitive" } },
           { description: { contains: query.q, mode: "insensitive" } },
           { organizerName: { contains: query.q, mode: "insensitive" } },
+          { locationName: { contains: query.q, mode: "insensitive" } },
+          { place: { is: { name: { contains: query.q, mode: "insensitive" } } } },
+          { tags: { some: { tag: { name: { contains: tagText, mode: "insensitive" }, status: "active" } } } },
+          ...(lineupEventIds.length ? [{ id: { in: lineupEventIds } }] : []),
         ],
       });
     }
@@ -1514,6 +1523,8 @@ export class EventsService {
         ? await this.authService.createInviteAcceptToken(invitee.id)
         : undefined;
 
+    // 28/11 #31: Kampanyalar — e-posta/telefonla henüz üye olmayan birine gönderilen davet sayılır.
+    if(invitee.status === "invited" && (input.email || input.phone)) await safeCampaign(() => recordCampaignInvites(this.prisma, actor.id, [input.phone ? { phone: invitee.phone ?? input.phone } : { email: input.email }], "event"));
     if(invitee.status === "invited") {
       if(input.phone && invitee.phone)await this.smsService.sendContactInvite(invitee.phone,actorLabel(actor));
       else if(!invitee.email.endsWith("@invite.konnektora.local"))await this.mailService.sendContactInviteEmail({to:invitee.email,name:invitee.name,invitedByName:actorLabel(actor)});
@@ -1696,6 +1707,13 @@ export class EventsService {
       updatedBy: userId ? { connect: { id: userId } } : undefined,
     };
 
+    // 28/11 #21: özet açıklamadan otomatik türetildiyse açıklama değiştiğinde özet de güncellenir (Akış kartları güncel kalır).
+    if (!input.summary && input.description !== undefined) {
+      const existing = await this.prisma.event.findUnique({ where: { id }, select: { title: true, summary: true, description: true } });
+      const summary = existing ? resyncedEventSummary(existing, { title: input.title, description: input.description }) : undefined;
+      if (summary) data.summary = summary;
+    }
+
     if (input.title) {
       const current = await this.prisma.event.findUnique({
         where: { id },
@@ -1876,6 +1894,23 @@ export class EventsService {
     return this.archiveEvent(id, user.id);
   }
 
+  /** 28/11 #44: program (line-up) satır başlıklarında aranan metni (ör. bir etiket adı) içeren etkinlik kimlikleri. */
+  private async lineupSearchEventIds(text: string): Promise<string[]> {
+    const needle = text.trim();
+    if (!needle) return [];
+    const pattern = `%${needle.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT e.id FROM events e
+        WHERE e.status = 'published' AND jsonb_typeof(e.lineup::jsonb) = 'array'
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(e.lineup::jsonb) AS item WHERE item->>'title' ILIKE ${pattern})
+        LIMIT 500`;
+      return (rows ?? []).map((row) => row.id);
+    } catch {
+      return [];
+    }
+  }
+
   private mapEvent(event: any) {
     const participantSummary = Array.isArray(event.participants) && event.participants.some((participant: any) => participant.user !== undefined)
       ? event.participants
@@ -1934,10 +1969,7 @@ export class EventsService {
       return summary;
     }
 
-    const description = input.description.trim().replace(/\s+/g, " ");
-    return description.length > 300
-      ? `${description.slice(0, 297)}...`
-      : description || input.title;
+    return deriveEventSummary(input.title, input.description);
   }
 
   private resolveTimezone(city?: string | null, country?: string | null) {

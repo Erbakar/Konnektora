@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Crop, Download, Flag, ImagePlus, Images, Pencil, RotateCw, Trash2, UserRound, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Crop, Download, Flag, ImagePlus, Images, Pencil, Trash2, UserRound, X } from "lucide-react";
 import { deleteContentMedia, getUserSession, replaceMediaFile, resolveMediaUrl, updateMediaCaption, uploadContentMedia } from "../lib/api";
 import { cropImage, rotateImageRight } from "../lib/imageEdit";
 import { getServiceErrorMessage } from "../lib/serviceErrors";
 import { useLanguage } from "../lib/i18n";
 import { ReportDialog } from "./ReportDialog";
+import { VideoPlayOverlay } from "./VideoPlayOverlay";
+import { applyVideoVolume, rememberVideoVolume } from "../lib/videoVolume";
+import { firstNewMediaIndex } from "../lib/mediaSelection";
 
 type Media = { id: string; type: string; url: string; caption?: string | null };
 
@@ -55,6 +58,15 @@ export function MediaViewer({ items, index, onChange, onClose, reportTargetType 
   const [versions, setVersions] = useState<Record<string, string>>({});
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const cropFrame = useRef<HTMLDivElement>(null);
+  // 28/11 #57: "Resim / video ekle" sonrası lightbox yeni yüklenen medyaların ilkine geçer.
+  const uploadBaseline = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!uploadBaseline.current) return;
+    const next = firstNewMediaIndex(items, uploadBaseline.current);
+    if (next === null) return;
+    uploadBaseline.current = null;
+    if (next !== index) onChange(next);
+  }, [items, index, onChange]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
@@ -102,7 +114,7 @@ export function MediaViewer({ items, index, onChange, onClose, reportTargetType 
   menu.push({ key: "download", label: tr ? "Medyayı indir" : "Download media", icon: <Download size={16}/>, onSelect: () => { setActionsOpen(false); downloadMedia(item); } });
   // 23/11 #58: "Medyayı indir" altında yöneticiye "Sağa döndür" ve (resimlerde) "Resmi kırp"
   const editable = canManage && Boolean(actions?.target) && isImage;
-  if (editable) menu.push({ key: "rotate", label: tr ? "Sağa döndür" : "Rotate right", icon: <RotateCw size={16}/>, onSelect: () => void run(async () => { const file = await rotateImageRight(currentUrl); const updated = await replaceMediaFile(actions!.target!.type, actions!.target!.id, item.id, file); setVersions((map) => ({ ...map, [item.id]: updated.url })); await actions?.onChanged?.(); }) });
+  if (editable) menu.push({ key: "rotate", label: tr ? "Sağa döndür" : "Rotate right", icon: <RotateRightIcon size={16}/>, onSelect: () => void run(async () => { const file = await rotateImageRight(currentUrl); const updated = await replaceMediaFile(actions!.target!.type, actions!.target!.id, item.id, file); setVersions((map) => ({ ...map, [item.id]: updated.url })); await actions?.onChanged?.(); }) });
   if (editable) menu.push({ key: "crop", label: tr ? "Resmi kırp" : "Crop image", icon: <Crop size={16}/>, onSelect: () => { setActionsOpen(false); setCropBox({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 }); setCropping(true); } });
   if (canManage && actions?.onEditAlbum) menu.push({ key: "edit", label: tr ? "Albümü düzenle" : "Edit album", icon: <Images size={16}/>, onSelect: () => { setActionsOpen(false); actions.onEditAlbum!(); } });
   if (viewer && !canManage) menu.push({ key: "report", label: tr ? "Rapor et" : "Report", icon: <Flag size={16}/>, onSelect: () => { setActionsOpen(false); setReport(true); } });
@@ -141,7 +153,7 @@ export function MediaViewer({ items, index, onChange, onClose, reportTargetType 
         {captionEditing ? <form className="album-caption-form" onSubmit={(event) => { event.preventDefault(); saveCaption(); }}><input autoFocus maxLength={CAPTION_LIMIT} placeholder={tr ? "Açıklama giriniz..." : "Enter a caption..."} value={captionDraft} onChange={(event) => setCaptionDraft(event.target.value)}/><button type="submit" aria-label="OK" disabled={busy}><Check size={16}/></button></form>
           : caption ? <div className="album-caption"><span>{caption}</span>{canCaption && !cropping ? <button type="button" aria-label={tr ? "Açıklamayı düzenle" : "Edit caption"} onClick={() => { setCaptionDraft(caption); setCaptionEditing(true); }}><Pencil size={14}/></button> : null}</div>
           : canCaption && !cropping ? <button type="button" className="album-caption-edit" aria-label={tr ? "Açıklama yaz" : "Write caption"} onClick={() => { setCaptionDraft(""); setCaptionEditing(true); }}><Pencil size={16}/></button> : null}
-        {item.type === "video" ? <video key={item.id} controls autoPlay src={currentUrl}/> : <div className={cropping ? "album-image-frame is-cropping" : "album-image-frame"} ref={cropFrame}><img onClick={() => { if (!cropping && items.length > 1) onChange((index + 1) % items.length); }} style={{ cursor: !cropping && items.length > 1 ? "pointer" : undefined }} alt={alt || (tr ? `Medya ${index + 1} / ${items.length}` : `Media ${index + 1} of ${items.length}`)} src={currentUrl}/>
+        {item.type === "video" ? <video key={item.id} ref={applyVideoVolume} onVolumeChange={(event) => rememberVideoVolume(event.currentTarget)} controls autoPlay src={currentUrl}/> : <div className={cropping ? "album-image-frame is-cropping" : "album-image-frame"} ref={cropFrame}><img onClick={() => { if (!cropping && items.length > 1) onChange((index + 1) % items.length); }} style={{ cursor: !cropping && items.length > 1 ? "pointer" : undefined }} alt={alt || (tr ? `Medya ${index + 1} / ${items.length}` : `Media ${index + 1} of ${items.length}`)} src={currentUrl}/>
           {cropping ? <div className="album-crop-box" style={{ left: `${cropBox.x * 100}%`, top: `${cropBox.y * 100}%`, width: `${cropBox.width * 100}%`, height: `${cropBox.height * 100}%` }} onPointerDown={startCropDrag("move")}><span className="album-crop-handle" onPointerDown={startCropDrag("resize")}/></div> : null}
         </div>}
       </div>
@@ -158,10 +170,18 @@ export function MediaViewer({ items, index, onChange, onClose, reportTargetType 
           </div>
         </div>
       </footer>
-      {canManage && actions?.onUpload ? <input ref={fileInput} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,video/mp4,video/webm" onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void run(() => actions.onUpload!(files)); }}/> : null}
+      {canManage && actions?.onUpload ? <input ref={fileInput} hidden multiple type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,video/mp4,video/webm" onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) { uploadBaseline.current = new Set(items.map((entry) => entry.id)); void run(async () => { try { await actions.onUpload!(files); } catch (failure) { uploadBaseline.current = null; throw failure; } }); } }}/> : null}
     </div>
     <ReportDialog open={report} onClose={() => setReport(false)} targetId={item.id} targetType={reportTargetType}/>
   </div>, document.body);
+}
+
+/**
+ * 28/11 #11: "Sağa döndür" için saat yönünde dönen ok (Material Icons "rotate_right", Apache 2.0);
+ * önceki yenile benzeri ikon döndürme olarak anlaşılmıyordu.
+ */
+export function RotateRightIcon({ size = 16 }: { size?: number }) {
+  return <svg aria-hidden="true" data-icon="rotate-right" width={size} height={size} viewBox="0 0 24 24" fill="currentColor"><path d="M15.55 5.55 11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42 1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z"/></svg>;
 }
 
 function downloadMedia(item: Media) {
@@ -193,5 +213,5 @@ export function MediaAlbum({ items, owner }: { items: Media[]; owner?: { content
     target: { type: owner.contentType, id: owner.contentId },
     onChanged: refresh,
   } : undefined;
-  return <><div className={`post-media-album count-${Math.min(items.length, 4)}`}>{items.slice(0, 4).map((item, i) => <button key={item.id} type="button" aria-label={language === "tr" ? `Medya ${i + 1} / ${items.length}` : `Media ${i + 1} of ${items.length}`} onClick={() => setIndex(i)}>{item.type === "video" ? <video muted preload="metadata" src={resolveMediaUrl(item.url)}/> : <img alt="" loading="lazy" src={resolveMediaUrl(item.url)}/>} {i === 3 && items.length > 4 ? <span>+{items.length - 4}</span> : null}</button>)}</div>{index !== null && items[index] ? <MediaViewer items={items} index={index} onChange={setIndex} onClose={() => setIndex(null)} actions={actions}/> : null}</>;
+  return <><div className={`post-media-album count-${Math.min(items.length, 4)}`}>{items.slice(0, 4).map((item, i) => <button key={item.id} type="button" aria-label={language === "tr" ? `Medya ${i + 1} / ${items.length}` : `Media ${i + 1} of ${items.length}`} onClick={() => setIndex(i)}>{item.type === "video" ? <><video muted preload="metadata" src={resolveMediaUrl(item.url)}/><VideoPlayOverlay/></> : <img alt="" loading="lazy" src={resolveMediaUrl(item.url)}/>} {i === 3 && items.length > 4 ? <span>+{items.length - 4}</span> : null}</button>)}</div>{index !== null && items[index] ? <MediaViewer items={items} index={index} onChange={setIndex} onClose={() => setIndex(null)} actions={actions}/> : null}</>;
 }

@@ -61,3 +61,9 @@ export function mediaProgressLabel(file: File, progress: ReadonlyMap<File, numbe
   if (percent === undefined || percent >= 100) return null;
   return Math.max(0, Math.round(percent));
 }
+
+/** 28/11 #57: yükleme öncesi listede olmayan ilk medyanın konumu (henüz gelmediyse null). */
+export function firstNewMediaIndex(items: Array<{ id: string }>, before: ReadonlySet<string>) {
+  const index = items.findIndex((item) => !before.has(item.id));
+  return index < 0 ? null : index;
+}

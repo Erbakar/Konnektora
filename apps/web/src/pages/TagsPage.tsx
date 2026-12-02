@@ -30,16 +30,19 @@ import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { RichText } from "../components/RichText";
 import { ContentComments } from "../components/ContentComments";
+import { usePostAnchorScroll } from "../lib/postAnchor";
 import { userProfilePath } from "../components/UserIdentityLink";
 import { NotificationDialog, ShareDialog } from "../components/ContentDialogs";
 import { ReportDialog } from "../components/ReportDialog";
 import { ComposerTips } from "../components/ComposerTips";
 import { DraftLeaveGuard } from "../components/DraftLeaveGuard";
 import { useComposerDraft } from "../lib/composerDrafts";
+import { focusComposer, usePostEditor } from "../lib/postEdit";
 import { EmbeddedMedia } from "../components/EmbeddedMedia";
 import { GuestListAction } from "../components/GuestListAction";
 import { formatPostDateTime } from "../lib/formats";
 import type { ReportTargetType, TagSentiment } from "@konnektora/shared";
+import { TagNotFound } from "../components/TagNotFound";
 import {
   createTagComment,
   createUserTag,
@@ -61,11 +64,13 @@ import {
   updateProfileAffinities,
   updateTagComment,
   uploadTagCommentMediaWithProgress,
+  deleteContentMedia,
 } from "../lib/api";
 import { ThinkingIcon } from "../components/ThinkingIcon";
 import { useLanguage } from "../lib/i18n";
 import { tagInstagramCaption, tagPostInstagramCaption } from "../lib/shareCaptions";
 import { useGuestListEntitlement } from "../lib/useGuestListEntitlement";
+import { entityDocumentTitle, useDocumentTitle } from "../lib/useDocumentTitle";
 
 export function TagsPage() {
   const { language } = useLanguage();
@@ -118,6 +123,8 @@ export function TagsPage() {
     },
   });
   const tag = tags.data?.find((item) => item.slug === slug);
+  // 28/11 #49: etiket detayında "%Etiket adı% | Konnektora".
+  useDocumentTitle(slug ? entityDocumentTitle(tag?.name) : null);
   const affinities = useQuery({
     queryKey: ["profile-affinities", user?.id],
     queryFn: getProfileAffinities,
@@ -128,10 +135,8 @@ export function TagsPage() {
     queryFn: () => listTagComments(tag!.id),
     enabled: Boolean(tag),
   });
-  useEffect(() => {
-    if (!comments.data || !window.location.hash.startsWith("#post-")) return;
-    window.requestAnimationFrame(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "center" }));
-  }, [comments.data]);
+  // 28/11 #14: "#post-<id>" çapası ilgili gönderiye kaydırır ve gönderiyi kısa süre vurgular.
+  usePostAnchorScroll(Boolean(comments.data));
   const relatedUsers = useQuery({ queryKey: ["tag", tag?.id, "related-users"], queryFn: () => listTagRelatedUsers(tag!.id), enabled: Boolean(tag) });
   const relatedEvents = useQuery({ queryKey: ["tag", tag?.id, "future-events"], queryFn: () => listEvents(new URLSearchParams({ tag: tag!.slug, dateFrom: new Date().toISOString().slice(0, 10), pageSize: "1" })), enabled: Boolean(tag) });
   const following = useQuery({
@@ -209,19 +214,22 @@ export function TagsPage() {
     onSuccess: () =>
       void client.invalidateQueries({ queryKey: ["tag-comments", tag?.id] }),
   });
-  const [editingPost, setEditingPost] = useState<string | null>(null);
   // 23/11 #73: silme onayı tarayıcı penceresi yerine Etkinlik Detay'daki gibi uygulama içi pencere.
   const [deletePostId, setDeletePostId] = useState<string | null>(null);
   const isMobile = useIsMobile();
-  const [editBody, setEditBody] = useState("");
-  const edit = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: string }) =>
-      updateTagComment(id, body),
-    onSuccess: () => {
-      setEditingPost(null);
-      void client.invalidateQueries({ queryKey: ["tag-comments", tag?.id] });
+  // 28/11 #4: ana gönderi "Düzenle" ile ana gönderi kutusunda düzenlenir (metin ve medyalar).
+  const composerRef = useRef<HTMLFormElement>(null);
+  const editor = usePostEditor({
+    updateBody: (id, body) => updateTagComment(id, body),
+    deleteMedia: (id, mediaId) => deleteContentMedia("tag_comment", id, mediaId),
+    uploadMedia: (id, file, onProgress) => uploadTagCommentMediaWithProgress(id, file, onProgress),
+    onSaved: async (id) => {
+      await client.invalidateQueries({ queryKey: ["tag-comments", tag?.id] });
+      void client.invalidateQueries({ queryKey: ["tag-stats", tag?.id] });
+      window.requestAnimationFrame(() => document.getElementById(`post-${id}`)?.scrollIntoView?.({ behavior: "smooth", block: "center" }));
     },
   });
+  const editing = editor.target;
   const remove = useMutation({
     mutationFn: (id: string) => deleteTagComment(tag!.id, id),
     onSuccess: () =>
@@ -404,13 +412,7 @@ export function TagsPage() {
       </section>
     );
   if (!tag && !tags.isLoading)
-    return (
-      <section className="page empty-state">
-        <Hash size={42} />
-        <h1>{t("İlgi alanı bulunamadı", "Interest not found")}</h1>
-        <Link to="/tags">{t("Tüm ilgi alanları", "All interests")}</Link>
-      </section>
-    );
+    return <TagNotFound language={language} slug={slug} tags={tags.data ?? []} />;
   if (!tag) return <section className="page empty-state">{t("Yükleniyor…", "Loading…")}</section>;
   return (
     <section className="page">
@@ -507,9 +509,11 @@ export function TagsPage() {
         </details>
         {user ? (
           <form
-            className="tag-post-composer"
+            className={`tag-post-composer${editing ? " is-editing" : ""}`}
+            ref={composerRef}
             onSubmit={(event: FormEvent<HTMLFormElement>) => {
               event.preventDefault();
+              if (editing) { if (!editor.isEmpty) editor.save.mutate(); return; }
               const form = event.currentTarget;
               const input = form.elements.namedItem(
                 "body",
@@ -521,18 +525,20 @@ export function TagsPage() {
                 );
             }}
           >
+            {editing ? <div className="post-edit-banner" role="status"><strong><Edit3 size={16}/>{t("Gönderiyi düzenle", "Edit post")}</strong><button className="post-edit-cancel" disabled={editor.saving} onClick={() => editor.cancel()} type="button">{t("Vazgeç", "Cancel")}</button></div> : null}
             <textarea
+              aria-label={editing ? t("Gönderiyi düzenle", "Edit post") : undefined}
               name="body"
-              minLength={1}
-              maxLength={2000}
-              value={postDraft}
-              onChange={(event) => setPostDraft(event.target.value)}
+              minLength={editing ? undefined : 1}
+              maxLength={editing ? 1000 : 2000}
+              value={editing ? editor.body : postDraft}
+              onChange={(event) => (editing ? editor.setBody : setPostDraft)(event.target.value)}
               placeholder={(comments.data?.length ?? 0) === 0 ? t(`#${tag.name} hakkında ilk yorumu yazan sen ol…`, `Be the first to post about #${tag.name}…`) : t(`#${tag.name} hakkında bir şey yaz…`, `Write something about #${tag.name}…`)}
             />
             <div>
-              <button className="primary-action" disabled={post.isPending}>
-                {/* 26/11 #104: yükleme sürdükçe "Yayınlanıyor…" */}
-                {post.isPending ? t("Yayınlanıyor…", "Publishing…") : t("Yayınla", "Publish")}
+              <button className="primary-action" disabled={editing ? editor.isEmpty || editor.saving : post.isPending}>
+                {/* 26/11 #104: yükleme sürdükçe "Yayınlanıyor…" — 28/11 #4: düzenlemede "Kaydet" */}
+                {editing ? editor.saving ? t("Kaydediliyor…", "Saving…") : t("Kaydet", "Save") : post.isPending ? t("Yayınlanıyor…", "Publishing…") : t("Yayınla", "Publish")}
               </button>
               {/* 26/11 #63: düğme ortak medya seçicinin dosya girişini açar (tek denetim, aynı uyarılar). */}
               <label className="secondary-action tag-composer-media" htmlFor={tagMediaInputId}>
@@ -541,10 +547,11 @@ export function TagsPage() {
               </label>
               <ComposerTips/>
               <DraftLeaveGuard active={Boolean(postDraft.trim()) && !post.isPending} kind="post" onDiscard={clearPostDraft} />
-              <MediaPicker files={selectedTagMedia} inputId={tagMediaInputId} language={language} max={50} onChange={setSelectedTagMedia} progress={tagUploadProgress} uploading={post.isPending}/>
+              <MediaPicker existing={editing ? editor.keptMedia : undefined} files={editing ? editor.files : selectedTagMedia} inputId={tagMediaInputId} language={language} max={50} onChange={editing ? editor.setFiles : setSelectedTagMedia} onRemoveExisting={editing ? editor.removeKept : undefined} progress={editing ? editor.progress : tagUploadProgress} uploading={editing ? editor.saving : post.isPending}/>
             </div>
           </form>
         ) : null}
+        {editor.save.isError ? <p className="form-error" role="alert">{editor.save.error instanceof Error && editor.save.error.message ? `${editor.save.error.message} ` : ""}{t("Değişiklikler kaydedilemedi. Yeniden Kaydet'e basarak kalan adımları tamamlayabilirsiniz.", "Changes could not be saved. Press Save again to finish the remaining steps.")}</p> : null}
         {post.isError ? <p className="form-error" role="alert">{post.error instanceof Error && post.error.message ? `${post.error.message} ` : ""}{t("Yayın tamamlanamadı. Kalan dosyalar için yeniden yayınlayın; gönderiniz çoğaltılmaz.", "Publishing could not finish. Publish again to retry remaining files without duplicating your post.")}</p> : null}
         {authorNotice}
         <div className="tag-post-list">
@@ -582,7 +589,7 @@ export function TagsPage() {
               <p className="post-copy">
                 <RichText hideEmbeddableUrls text={comment.body} />
               </p>
-              <EmbeddedMedia text={comment.body}/>
+              <EmbeddedMedia report={{ commentId: comment.id }} text={comment.body}/>
               {comment.media?.length ? <MediaAlbum items={comment.media} owner={{ contentType: "tag_comment", contentId: comment.id, ownerId: comment.author?.id, queryKeys: [["tag-comments"]] }}/> : null}
               <footer>
                 <button
@@ -641,8 +648,8 @@ export function TagsPage() {
                     ) : (
                       <>
                     <button
-                      disabled={edit.isPending}
-                      onClick={() => { setEditingPost(comment.id); setEditBody(comment.body); }}
+                      disabled={editor.saving}
+                      onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); editor.start(comment); focusComposer(composerRef.current); }}
                     >
                       <Edit3 size={17} />
                       {t("Düzenle", "Edit")}
@@ -660,11 +667,6 @@ export function TagsPage() {
                   </details>
                 ) : null}
               </footer>
-              {editingPost === comment.id ? <form className="inline-post-editor" onSubmit={event => { event.preventDefault(); if (editBody.trim()) edit.mutate({ id: comment.id, body: editBody.trim() }); }}>
-                <label>{t("Gönderiyi düzenle", "Edit post")}<textarea value={editBody} onChange={event => setEditBody(event.target.value)} maxLength={5000}/></label>
-                <div className="row-actions"><button className="primary-action" disabled={!editBody.trim() || edit.isPending}>{t("Kaydet", "Save")}</button><button type="button" className="secondary-action" onClick={() => setEditingPost(null)}>{t("İptal", "Cancel")}</button></div>
-                {edit.isError ? <p role="alert">{t("Gönderi kaydedilemedi. Yeniden deneyin.", "The post could not be saved. Try again.")}</p> : null}
-              </form> : null}
               {commentPostId === comment.id ? (
                 <ContentComments
                   targetType="tag_comment"

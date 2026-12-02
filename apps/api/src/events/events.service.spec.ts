@@ -615,6 +615,9 @@ describe("EventsService", () => {
           { summary: { contains: "startup", mode: "insensitive" } },
           { description: { contains: "startup", mode: "insensitive" } },
           { organizerName: { contains: "startup", mode: "insensitive" } },
+          { locationName: { contains: "startup", mode: "insensitive" } },
+          { place: { is: { name: { contains: "startup", mode: "insensitive" } } } },
+          { tags: { some: { tag: { name: { contains: "startup", mode: "insensitive" }, status: "active" } } } },
         ],
       },
       {
@@ -626,6 +629,24 @@ describe("EventsService", () => {
       },
     ]);
     expect(JSON.stringify(call.where)).not.toContain("ticketOrders");
+  });
+
+  it("28/11 #44: text search also matches place name, event tags and line-up tag names", async () => {
+    const { service, prisma } = createService();
+    prisma.userBlock.findMany.mockResolvedValue([]);
+    prisma.event.count.mockResolvedValue(0);
+    prisma.event.findMany.mockResolvedValue([]);
+    prisma.$queryRaw.mockResolvedValue([{ id: "lineup-event" }]);
+
+    await service.listPublicEvents({ q: "#Yapay Zeka" });
+
+    const or = prisma.event.findMany.mock.calls[0][0].where.AND.find((item: any) => item.OR?.some((entry: any) => entry.title)).OR;
+    expect(or).toEqual(expect.arrayContaining([
+      { place: { is: { name: { contains: "#Yapay Zeka", mode: "insensitive" } } } },
+      { tags: { some: { tag: { name: { contains: "Yapay Zeka", mode: "insensitive" }, status: "active" } } } },
+      { id: { in: ["lineup-event"] } },
+    ]));
+    expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual(["%Yapay Zeka%"]);
   });
 
   it("returns attendee, invited and followed-attendee counts for event cards", async () => {

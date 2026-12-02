@@ -34,6 +34,7 @@ import { AutomationsModule } from "./automations/automations.module";
 import { validateEnvironment } from "./config/validate-environment";
 import { ActivityLogInterceptor } from "./admin/activity-log.interceptor";
 import { LocationsModule } from "./locations/locations.module";
+import { CampaignsModule } from "./campaigns/campaigns.module";
 
 @Module({
   imports: [
@@ -66,7 +67,8 @@ import { LocationsModule } from "./locations/locations.module";
     ReportsModule,
     SocialModule,
     TagsModule,
-    TicketsModule
+    TicketsModule,
+    CampaignsModule
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_INTERCEPTOR, useClass: PrivacyContextInterceptor }, { provide: APP_INTERCEPTOR, useClass: ActivityLogInterceptor }]
