@@ -1,7 +1,7 @@
 import { FollowStar, MemberCompatibility, MemberSignalsProvider } from "../components/MemberSignals";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MemberCard } from "@konnektora/shared";
-import { Cake, CalendarCheck, Mail, MapPin, MoreVertical, Sparkles, UserRound, Users } from "lucide-react";
+import { Cake, CalendarCheck, HeartHandshake, Mail, MapPin, MoreVertical, Sparkles, UserRound, Users } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { GuestListAction } from "../components/GuestListAction";
@@ -73,7 +73,7 @@ export function CommunityPage() {
     <div className="feed-tabs community-tabs" ref={tabsRef} role="tablist">
       {tabButton("following", <UserRound size={17}/>, tr ? "Takip ettiklerim" : "Following")}
       {tabButton("guests", <CalendarCheck size={17}/>, "Guest lists")}
-      {tabButton("mutual", <Sparkles size={17}/>, tr ? "En uyumlularım" : "Most compatible")}
+      {tabButton("mutual", <HeartHandshake size={17}/>, tr ? "En uyumlularım" : "Most compatible")}
       {tabButton("popular", <Users size={17}/>, tr ? "Popüler" : "Popular")}
       {tabButton("birthday", <Cake size={17}/>, tr ? "Doğum günü" : "Birthdays")}
       {tabButton("new", <Sparkles size={17}/>, tr ? "Yeni üyeler" : "New members")}

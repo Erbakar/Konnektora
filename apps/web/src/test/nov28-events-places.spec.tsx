@@ -53,7 +53,9 @@ describe("28/11 #50 canlı yayın bandı durumu", () => {
 
   it("geri ve ileri sayımı dakika:saniye olarak yazar", () => {
     expect(formatLiveClock(0)).toBe("00:00");
-    expect(formatLiveClock(7505)).toBe("125:05");
+    expect(formatLiveClock(7505)).toBe("02:05:05");
+    expect(formatLiveClock(3599)).toBe("59:59");
+    expect(formatLiveClock(3600 + 5 * 60 + 50)).toBe("01:05:50");
     const before = liveStreamBarState(online, at(-(12 * 60 + 5)))!;
     expect(liveStreamBarText(before, "tr")).toBe("Etkinlik 12:05 sonra online yayında.");
     expect(liveStreamBarText(liveStreamBarState(noUrl, at(-90))!, "tr")).toBe("Etkinlik 01:30 sonra online yayında; ama henüz canlı url adresi tanımlanmadı.");

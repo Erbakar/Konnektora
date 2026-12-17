@@ -69,6 +69,7 @@ import { defaultEventTab } from "../lib/defaultEventTab";
 import { displayWebsite } from "../lib/formats";
 import { isBirthdayToday, mergeProfileTags } from "../lib/profileDisplay";
 import "../styles/nov28-g7.css";
+import { useMediaUrlIndex } from "../lib/mediaUrl";
 
 function ageFrom(value: string | Date) {
   const birth = new Date(value);
@@ -109,7 +110,6 @@ export function PublicProfilePage() {
   const [birthdayNotice, setBirthdayNotice] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const [tagDialogOpen, setTagDialogOpen] = useState(false);
   const [selectedTagId, setSelectedTagId] = useState("");
   const [tagName, setTagName] = useState("");
@@ -131,6 +131,8 @@ export function PublicProfilePage() {
     enabled: Boolean(username || userId),
   });
   const profile = profileQuery.data;
+  // 15/12 #5: açık medya adres çubuğunda (?media=<id>) tutulur.
+  const [galleryIndex, setGalleryIndex] = useMediaUrlIndex(profile?.media);
   useEffect(() => {
     if (profile?.id) void recordContentView("user", profile.id);
   }, [profile?.id]);

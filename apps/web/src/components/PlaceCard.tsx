@@ -12,7 +12,7 @@ export const placeTypeLabels: Record<string, string> = {
   food_drink: "🍽️ Food & Drink", nightlife_music: "🎵 Nightlife & Music", events_venues: "🎭 Events & Venues",
   arts_culture: "🎨 Arts & Culture", sports_activities: "🏃 Sports & Activities", cafes: "☕ Cafés",
   outdoors: "🌳 Outdoors", games_hobbies: "🎮 Games & Hobbies", work_networking: "💼 Work & Networking",
-  wellness: "🧘 Wellness", shopping: "🛍️ Shopping", hotels_hostels: "🏨 Hotels / Hostels", other: "Others",
+  wellness: "🧘 Wellness", shopping: "🛍️ Shopping", hotels_hostels: "🏨 Hotels / Hostels", other: "Other",
 };
 
 export const placeTypeLabelsTr: Record<string, string> = {
@@ -24,6 +24,9 @@ export const placeTypeLabelsTr: Record<string, string> = {
 };
 
 export const placeTypeKeys = ["community", "coworking", "venue", "cafe", "restaurant", "bar", "club", "gallery", "outdoor", "studio", "office", "food_drink", "nightlife_music", "events_venues", "arts_culture", "sports_activities", "cafes", "outdoors", "games_hobbies", "work_networking", "wellness", "shopping", "hotels_hostels", "other"] as const;
+
+/** "Mekân oluştur" ile "Mekânı düzenle" pencerelerinde gösterilen türler (eski türler yalnız etiket için durur). */
+export const placeTypeOptionKeys = ["food_drink", "nightlife_music", "events_venues", "arts_culture", "sports_activities", "cafes", "outdoors", "games_hobbies", "work_networking", "wellness", "shopping", "hotels_hostels", "other"] as const;
 
 export function PlaceCard({ place }: { place: Place }) {
   const cardRef = useRef<HTMLElement>(null);

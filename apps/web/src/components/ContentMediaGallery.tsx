@@ -4,11 +4,11 @@ import { ChevronDown, ChevronUp, GripVertical, Images, Maximize2, Trash2, Upload
 import { useEffect, useState } from "react";
 import { deleteContentMedia, listContentMedia, reorderContentMedia, resolveMediaUrl, uploadContentMedia } from "../lib/api";
 import { MediaViewer, type MediaViewerActions } from "./MediaAlbum";
+import { useMediaUrlIndex } from "../lib/mediaUrl";
 import { useLanguage } from "../lib/i18n";
 import { VideoPlayOverlay } from "./VideoPlayOverlay";
 
 export function ContentMediaGallery({ targetType, targetId, canManage = false, coverImageUrl, coverAlt = "" }: { targetType: "event" | "place"; targetId: string; canManage?: boolean; coverImageUrl?: string | null; coverAlt?: string }) {
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [coverOpen, setCoverOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -16,6 +16,8 @@ export function ContentMediaGallery({ targetType, targetId, canManage = false, c
   const t = (tr: string, en: string) => language === "tr" ? tr : en;
   const queryClient = useQueryClient();
   const media = useQuery({ queryKey: ["content-media", targetType, targetId], queryFn: () => listContentMedia(targetType, targetId) });
+  // 15/12 #5: açık medya adres çubuğunda (?media=<id>) tutulur; ileri/geri geçişte güncellenir.
+  const [activeIndex, setActiveIndex] = useMediaUrlIndex(media.data);
   const refresh = (items?: unknown) => {
     if (items) queryClient.setQueryData(["content-media", targetType, targetId], items);
     else void queryClient.invalidateQueries({ queryKey: ["content-media", targetType, targetId] });
@@ -36,7 +38,7 @@ export function ContentMediaGallery({ targetType, targetId, canManage = false, c
     canManage,
     avatarMediaId: media.data?.[0]?.id ?? null,
     onUpload: (files) => upload.mutateAsync(files),
-    onMakeAvatar: async (mediaId) => { const ids = (media.data ?? []).map((item) => item.id); const from = ids.indexOf(mediaId); if (from > 0) { ids.splice(0, 0, ids.splice(from, 1)[0]!); await reorder.mutateAsync(ids); setActiveIndex(0); } },
+    onMakeAvatar: async (mediaId) => { const ids = (media.data ?? []).map((item) => item.id); const from = ids.indexOf(mediaId); if (from > 0) { ids.splice(0, 0, ids.splice(from, 1)[0]!); await reorder.mutateAsync(ids); /* adres aynı medyayı gösterir; sıra değişince pencere onu ilk sırada bulur */ } },
     onEditAlbum: () => { setActiveIndex(null); setListOpen(true); },
     onDelete: (mediaId) => remove.mutateAsync(mediaId),
     target: { type: targetType, id: targetId },

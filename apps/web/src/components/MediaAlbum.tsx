@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useMediaUrlIndex } from "../lib/mediaUrl";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Crop, Download, Flag, ImagePlus, Images, Pencil, Trash2, UserRound, X } from "lucide-react";
@@ -200,7 +201,7 @@ function downloadMedia(item: Media) {
 
 /** İleti ve yorum albümü. owner verilirse sahibine ekle/sil aksiyonları açılır. */
 export function MediaAlbum({ items, owner }: { items: Media[]; owner?: { contentType: "tag_comment" | "event_comment" | "place_comment" | "comment_reply"; contentId: string; ownerId?: string | null; queryKeys?: unknown[][] } }) {
-  const [index, setIndex] = useState<number | null>(null);
+  const [index, setIndex] = useMediaUrlIndex(items);
   const { language } = useLanguage();
   const client = useQueryClient();
   const viewer = getUserSession();
@@ -209,7 +210,7 @@ export function MediaAlbum({ items, owner }: { items: Media[]; owner?: { content
     kind: "post",
     canManage: Boolean(viewer && (viewer.id === owner.ownerId || ["admin", "super_admin"].includes(viewer.role))),
     onUpload: async files => { for (const file of files) await uploadContentMedia(owner.contentType, owner.contentId, file); await refresh(); },
-    onDelete: async mediaId => { await deleteContentMedia(owner.contentType, owner.contentId, mediaId); setIndex(current => current === null ? null : items.length <= 1 ? null : Math.max(0, Math.min(current, items.length - 2))); await refresh(); },
+    onDelete: async mediaId => { await deleteContentMedia(owner.contentType, owner.contentId, mediaId); setIndex(current => current === null || items.length <= 1 ? null : current + 1 < items.length ? current + 1 : current - 1); await refresh(); },
     target: { type: owner.contentType, id: owner.contentId },
     onChanged: refresh,
   } : undefined;

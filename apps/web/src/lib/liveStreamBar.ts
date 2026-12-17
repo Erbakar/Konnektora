@@ -30,16 +30,19 @@ export type LiveStreamBarState = {
   variant: LiveStreamBarVariant;
   /** Geri sayım (başlangıca kalan) ya da ileri sayım (başlangıçtan geçen) saniye; her zaman ≥ 0. */
   seconds: number;
-  /** "mm:ss" (dakika 60'ı aşabilir, ör. "125:03"). */
+  /** "mm:ss"; 60 dakika ve üzerinde "hh:mm:ss" (ör. "02:05:03"). */
   clock: string;
   hasLiveUrl: boolean;
 };
 
 export function formatLiveClock(totalSeconds: number) {
   const safe = Math.max(0, Math.floor(totalSeconds));
-  const minutes = Math.floor(safe / 60);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
   const seconds = safe % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  // 15/12 #4: 60 dakika ve üzerinde başa saat eklenir ("01:05:50").
+  return hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
 
 /** Bandın görünür olduğu zaman aralığı; çevrim dışı (yüz yüze) etkinliklerde null. */

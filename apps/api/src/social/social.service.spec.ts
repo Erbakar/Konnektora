@@ -26,6 +26,9 @@ describe("SocialService", () => {
   };
 
   describe("28/11 #61 birthdays", () => {
+    // Servis istemcinin tarihini yalnız bugüne ±3 gün içindeyse kabul eder; test tarihten bağımsız kalsın diye saat sabitlenir.
+    beforeEach(() => { jest.useFakeTimers({ now: new Date("2026-11-28T09:00:00Z"), doNotFake: ["nextTick", "setImmediate", "setTimeout", "setInterval", "queueMicrotask", "clearTimeout", "clearInterval", "clearImmediate"] }); });
+    afterEach(() => { jest.useRealTimers(); });
     const member = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, username: id, accountType: "individual", companyName: null, city: null, country: "TR", followerCount: 1, gender: "female", birthDate: new Date("2000-11-28T00:00:00Z"), createdAt: new Date(), uploadedMedia: [], privacySettings: null, interestTags: [], ...extra });
     const setup = () => {
       const { service, prisma } = createService();

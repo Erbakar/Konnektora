@@ -18,7 +18,7 @@ vi.mock("../lib/api", async () => {
 
 describe("business account settings", () => {
   it("collects company classification and location with the requested field types", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("/regions/") ? { ok: false, json: async () => [] } : { ok: true, json: async () => ["Ankara", "İstanbul"] })));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.includes("/regions/") ? { ok: true, json: async () => [{ code: "34", name: "İstanbul", cities: ["Beyoğlu", "Kadıköy"] }, { code: "06", name: "Ankara", cities: ["Çankaya"] }] } : { ok: true, json: async () => ["Ankara", "İstanbul"] })));
     apiMocks.getUserSession.mockReturnValue({
       id: "member-1",
       name: "Ada",
@@ -43,10 +43,8 @@ describe("business account settings", () => {
     expect(screen.getByLabelText("Şirket türü")).toBeInstanceOf(HTMLSelectElement);
     expect(screen.getByLabelText("İşletme kategorisi")).toBeInstanceOf(HTMLSelectElement);
     expect(screen.getByLabelText("Firmanın ülkesi")).toBeInstanceOf(HTMLSelectElement);
-    expect(screen.getByLabelText("Firmanın şehri (opsiyonel)")).not.toBeRequired();
-    // 01/09 #4: firmanın şehri açılır liste.
-    expect(screen.getByLabelText("Firmanın şehri (opsiyonel)")).toBeInstanceOf(HTMLSelectElement);
-    expect(screen.getByLabelText("Firmanın ilçesi (opsiyonel)")).toBeInstanceOf(HTMLInputElement);
+    // 15/12 #8: ayrı "Firmanın ilçesi" kutusu yok; ilçe adres alanlarından seçilir.
+    expect(screen.queryByLabelText("Firmanın ilçesi (opsiyonel)")).toBeNull();
     expect(screen.getByLabelText("Firmanın açık adresi (opsiyonel)")).toBeInstanceOf(HTMLInputElement);
 
     await userEvent.type(screen.getByLabelText("İşletme adı"), "Konnektora");
@@ -54,9 +52,14 @@ describe("business account settings", () => {
     await userEvent.selectOptions(screen.getByLabelText("Şirket türü"), "limited_or_corporation");
     await userEvent.selectOptions(screen.getByLabelText("İşletme kategorisi"), "event_organizer");
     await userEvent.selectOptions(screen.getByLabelText("Firmanın ülkesi"), "Türkiye");
+    // 15/12 #8: "Profili düzenle" gibi — Türkiye seçiliyken eyalet alanı "Şehir", şehir alanı "İlçe" olur.
     await screen.findByRole("option", { name: "İstanbul" });
-    await userEvent.selectOptions(screen.getByLabelText("Firmanın şehri (opsiyonel)"), "İstanbul");
-    await userEvent.type(screen.getByLabelText("Firmanın ilçesi (opsiyonel)"), "Beyoğlu");
+    expect(screen.getByLabelText("Şehir")).toBeInstanceOf(HTMLSelectElement);
+    expect(screen.getByLabelText("Şehir")).not.toBeRequired();
+    await userEvent.selectOptions(screen.getByLabelText("Şehir"), "İstanbul");
+    await screen.findByRole("option", { name: "Beyoğlu" });
+    expect(screen.getByLabelText("İlçe")).toBeInstanceOf(HTMLSelectElement);
+    await userEvent.selectOptions(screen.getByLabelText("İlçe"), "Beyoğlu");
     await userEvent.type(screen.getByLabelText("Firmanın açık adresi (opsiyonel)"), "İstiklal Caddesi 10");
     await userEvent.click(screen.getByRole("button", { name: "Kurumsal hesaba geç" }));
 
@@ -65,10 +68,9 @@ describe("business account settings", () => {
       tradeName: "Konnektora Teknoloji Ltd.",
       companyType: "limited_or_corporation",
       businessCategory: "event_organizer",
-      region: "", postalCode: "",
+      region: "İstanbul", postalCode: "",
       country: "Türkiye",
-      city: "İstanbul",
-      district: "Beyoğlu",
+      city: "Beyoğlu",
       address: "İstiklal Caddesi 10",
     }));
   });

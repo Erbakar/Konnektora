@@ -966,7 +966,6 @@ function BusinessSettings({ user }: { user: NonNullable<ReturnType<typeof getUse
         region: String(form.get("region") ?? ""), postalCode: String(form.get("postalCode") ?? ""),
         country: String(form.get("country") ?? ""),
         city: optional("city"),
-        district: optional("district"),
         address: optional("address"),
       });
     }}>
@@ -989,18 +988,14 @@ function BusinessSettings({ user }: { user: NonNullable<ReturnType<typeof getUse
             {businessCategoryOptions.map(([value, tr, en]) => <option key={value} value={value}>{t(tr, en)}</option>)}
           </select>
         </label>
-        {/* 01/09 #4: firmanın şehri açılır listeden seçilir. */}
+        {/* 15/12 #8: ülke / eyalet / şehir "Profili düzenle" gibi çalışır — Türkiye seçiliyken etiketler "Şehir" ve "İlçe" olur.
+            İlçe bu alanlardan seçildiği için ayrı "Firmanın ilçesi" kutusu kaldırıldı. */}
         <CountryCityFields addressFields cityDropdown
           countryLabel={t("Firmanın ülkesi", "Company country")}
-          cityLabel={t("Firmanın şehri (opsiyonel)", "Company city (optional)")}
           defaultCity={user.city}
           defaultCountry={user.country}
           requiredCountry
         />
-        <label>
-          {t("Firmanın ilçesi (opsiyonel)", "Company district (optional)")}
-          <input maxLength={120} name="district" />
-        </label>
         <label>
           {t("Firmanın açık adresi (opsiyonel)", "Company address (optional)")}
           <input maxLength={500} name="address" />
