@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { searchWithoutMedia } from "../lib/mediaUrl";
+import { QueryLoadingBar } from "./TopLoadingBar";
 import type { Notification } from "@konnektora/shared";
 import { Bell, CalendarDays, ChevronDown, Home, LogOut, MapPin, Menu, MessageCircle, Navigation, QrCode, Search, Settings, Tag, Ticket, UserRound, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -104,10 +106,12 @@ export function AppLayout() {
     return () => window.removeEventListener(USER_SESSION_CHANGED_EVENT, refreshSession);
   }, []);
 
+  const pageSearch = searchWithoutMedia(location.search);
   useEffect(() => {
     setMenuOpen(false);
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [location.pathname, location.search]);
+    // 15/12 #5: yalnız medya penceresinin adresi (?media=) değiştiğinde sayfa başa kaydırılmaz.
+  }, [location.pathname, pageSearch]);
 
   useEffect(() => {
     if (!storedUser || storedUser.role !== "user" || storedUser.onboardingCompleted !== false || onboardingAccessiblePaths.has(location.pathname)) return;
@@ -286,6 +290,7 @@ export function AppLayout() {
         </> : <><NavLink to="/"><Home size={20}/><span>{t("home")}</span></NavLink><NavLink to="/events"><CalendarDays size={20}/><span>{t("events")}</span></NavLink><NavLink to="/places"><MapPin size={20}/><span>{t("places")}</span></NavLink><NavLink to="/tags"><Tag size={20}/><span>{t("tags")}</span></NavLink><button aria-label={t("menuOpen")} aria-expanded={menuOpen} aria-controls="corp-mobile-menu" onClick={() => setMenuOpen(open => !open)} type="button"><Menu size={20}/><span>{t("menu")}</span></button></>}
       </nav>
 
+      <QueryLoadingBar/>
       <main>
         <Outlet />
       </main>

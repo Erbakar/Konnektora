@@ -28,6 +28,8 @@ import "./styles/nov23.css";
 import "./styles/nov26-places.css";
 import "./styles/nov26-media.css";
 import "./styles/nov28-search.css";
+import "./styles/dec15.css";
+import { TopLoadingStrip } from "./components/TopLoadingBar";
 
 const chunkReloadKey = "konnektora:chunk-reload";
 const chunkLoadErrorPattern =
@@ -85,7 +87,7 @@ function RouteErrorPage() {
 
 function LoadingScreen() {
   const { language } = useLanguage();
-  return <div className="page route-loading app-loading-screen" role="status"><div className="loading-mark" aria-hidden="true"/><strong>{language === "tr" ? "Sayfa yükleniyor…" : "Loading page…"}</strong><span>{language === "tr" ? "İçerik hazırlanıyor" : "Preparing content"}</span></div>;
+  return <><TopLoadingStrip/><div className="page route-loading app-loading-screen" role="status"><div className="loading-mark" aria-hidden="true"/><strong>{language === "tr" ? "Sayfa yükleniyor…" : "Loading page…"}</strong><span>{language === "tr" ? "İçerik hazırlanıyor" : "Preparing content"}</span></div></>;
 }
 
 const AccountPage = lazy(() =>
